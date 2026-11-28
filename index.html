@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d0f12">
+<title>Lo-fi Room</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%2230%22 fill=%22%230b0b0c%22/%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%2210%22 fill=%22%23e0a458%22/%3E%3C/svg%3E">
+<style>
+:root{--paper:#0d0f12;--paper2:#161a20;--ink:#e8ecf1;--muted:#8a94a3;--rule:#2a313b;--accent:#e0a458;--tint:rgba(224,164,88,.14)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--paper);color:var(--ink);font:15px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;overscroll-behavior:none}
+body{display:flex;flex-direction:column;height:100dvh;user-select:none;-webkit-user-select:none}
+#view{flex:1;min-height:220px;position:relative;touch-action:none}
+#view canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#panel{padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px;background:var(--paper2);border-top:1px solid var(--rule)}
+.row{display:flex;gap:8px}
+button,select{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--rule);border-radius:10px;min-height:46px;padding:0 10px}
+button{flex:1;font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:13px}
+button.on{border-color:var(--accent);background:var(--tint);color:var(--accent)}
+#play{flex:2;background:var(--accent);color:#1a1206;border:0;font-size:15px}
+#play.on{background:var(--paper);color:var(--accent);border:1px solid var(--accent)}
+select{flex:1;min-width:0;font-size:13px}
+#knobs{display:grid;grid-template-columns:repeat(5,1fr);gap:4px 6px}
+.knob{display:flex;flex-direction:column;align-items:center;touch-action:none;cursor:ns-resize}
+.knob svg{width:54px;height:54px}
+.knob b{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.knob span{font-size:11px;color:var(--ink);font-variant-numeric:tabular-nums;height:14px}
+#toast{position:fixed;left:50%;top:14px;transform:translate(-50%,-20px);opacity:0;transition:.25s;background:var(--paper2);border:1px solid var(--rule);padding:8px 14px;border-radius:10px;font-size:13px;pointer-events:none;z-index:9}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+@media (min-aspect-ratio:1/1) and (min-width:800px){body{flex-direction:row}#panel{width:440px;border-top:0;border-left:1px solid var(--rule);justify-content:center}}
+</style>
+</head>
+<body>
+<div id="view" title="Tap the window to play along"><canvas id="scene"></canvas></div>
+<div id="panel">
+  <div class="row">
+    <button id="play" title="Start or stop the music">Play</button>
+    <button id="new" title="A new song: new key, chords, beat and melody">New song</button>
+  </div>
+  <div id="knobs"></div>
+  <div class="row" id="parts"></div>
+  <div class="row">
+    <select id="keys" title="What plays the chords"><option value="rhodes">Keys: Rhodes</option><option value="epiano">Keys: FM piano</option><option value="piano">Keys: piano</option></select>
+    <select id="lead" title="What plays the melody"><option value="vibes">Lead: vibes</option><option value="piano">Lead: piano</option><option value="nylon">Lead: guitar</option><option value="rhodes">Lead: Rhodes</option></select>
+    <select id="bass" title="What plays the bass"><option value="bass">Bass: electric</option><option value="upright">Bass: upright</option></select>
+  </div>
+</div>
+<div id="toast"></div>
+<script src="music.js"></script>
+<script>
+'use strict';
+// Storage key: lofi.v1 (knobs, parts, instruments, seed).
+const KNOBS = [
+  { k: 'tempo', name: 'Tempo', min: 60, max: 95, def: 75, fmt: v => Math.round(v) + '' },
+  { k: 'swing', name: 'Swing', min: 0, max: 1, def: 0.35, fmt: pct },
+  { k: 'mood', name: 'Mood', min: 0, max: 1, def: 0.65, fmt: v => v < 0.5 ? 'sad' : 'bright' },
+  { k: 'busy', name: 'Busy', min: 0, max: 1, def: 0.4, fmt: pct },
+  { k: 'warmth', name: 'Warmth', min: 0, max: 1, def: 0.55, fmt: pct },
+  { k: 'wobble', name: 'Wobble', min: 0, max: 1, def: 0.3, fmt: pct },
+  { k: 'space', name: 'Space', min: 0, max: 1, def: 0.3, fmt: pct },
+  { k: 'crackle', name: 'Crackle', min: 0, max: 1, def: 0.45, fmt: pct },
+  { k: 'rain', name: 'Rain', min: 0, max: 1, def: 0.5, fmt: pct },
+  { k: 'volume', name: 'Volume', min: 0, max: 1, def: 0.8, fmt: pct },
+];
+const PARTS = [['keys', 'Keys'], ['bass', 'Bass'], ['drums', 'Drums'], ['lead', 'Melody']];
+const DRUM = { kick: 1, snare: 1, hat: 1, openhat: 1, ghost: 1, shaker: 1 };
+function pct(v) { return Math.round(v * 100) + '%'; }
+const $ = id => document.getElementById(id);
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+
+const st = { seed: 1 + Math.floor(Math.random() * 999999), v: {}, parts: { keys: 1, bass: 1, drums: 1, lead: 1 }, keys: 'rhodes', lead: 'vibes', bass: 'bass' };
+for (const d of KNOBS) st.v[d.k] = d.def;
+try {
+  const s = JSON.parse(localStorage.getItem('lofi.v1') || 'null');
+  if (s && typeof s === 'object') {
+    for (const d of KNOBS) if (Number.isFinite(s.v?.[d.k])) st.v[d.k] = clamp(s.v[d.k], d.min, d.max);
+    for (const p of PARTS) if (s.parts && p[0] in s.parts) st.parts[p[0]] = s.parts[p[0]] ? 1 : 0;
+    for (const id of ['keys', 'lead', 'bass']) if ([...$(id).options].some(o => o.value === s[id])) st[id] = s[id];
+    if (Number.isInteger(s.seed) && s.seed > 0) st.seed = s.seed;
+  }
+} catch (e) { /* a broken save just means the defaults */ }
+const save = () => { try { localStorage.setItem('lofi.v1', JSON.stringify(st)); } catch (e) {} };
+
+let toastT;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1600); }
+
+// ---------- audio ----------
+let ctx = null, A = {}, song = Music.makeSong(st.seed, st.v.mood);
+const sets = {}, loading = {};
+let noiseBuf, crackleBuf;
+const vq = []; // things for the view to show when their time comes
+
+function mtof(n) { return 440 * Math.pow(2, (n - 69) / 12); }
+
+function makeNoise(sec) {
+  const b = ctx.createBuffer(1, ctx.sampleRate * sec, ctx.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return b;
+}
+function makeCrackle(sec) {
+  const b = ctx.createBuffer(1, ctx.sampleRate * sec, ctx.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) {
+    d[i] += (Math.random() * 2 - 1) * 0.006;
+    if (Math.random() < 0.00035) { // a pop: a tiny spike that rings for a few samples
+      const a = Math.pow(Math.random(), 2.5) * (Math.random() < 0.5 ? -1 : 1) * 0.9, len = 4 + Math.floor(Math.random() * 30);
+      for (let j = 0; j < len && i + j < d.length; j++) d[i + j] += a * Math.pow(0.7, j) * (j % 2 ? -1 : 1);
+    }
+  }
+  return b;
+}
+function makeImpulse(sec) {
+  const b = ctx.createBuffer(2, ctx.sampleRate * sec, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3.2); }
+  return b;
+}
+function satCurve(k) {
+  const c = new Float32Array(1024);
+  for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; c[i] = Math.tanh(k * x) / Math.tanh(k); }
+  return c;
+}
+
+function initAudio() {
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  noiseBuf = makeNoise(2); crackleBuf = makeCrackle(7);
+  const g = v => { const n = ctx.createGain(); n.gain.value = v; return n; };
+  // parts -> tape (saturation, warmth filter, wow and flutter) -> glue compressor -> volume
+  A.master = g(st.v.volume); A.comp = ctx.createDynamicsCompressor();
+  A.comp.threshold.value = -18; A.comp.ratio.value = 3; A.comp.attack.value = 0.01; A.comp.release.value = 0.25;
+  A.analyser = ctx.createAnalyser(); A.analyser.fftSize = 512;
+  A.sat = ctx.createWaveShaper(); A.lp = ctx.createBiquadFilter(); A.lp.type = 'lowpass'; A.lp.Q.value = 0.5;
+  A.hp = ctx.createBiquadFilter(); A.hp.type = 'highpass'; A.hp.frequency.value = 35;
+  A.wow = ctx.createDelay(0.1); A.wow.delayTime.value = 0.015;
+  A.wowLfo = ctx.createOscillator(); A.wowLfo.frequency.value = 0.45; A.wowAmt = g(0);
+  A.flLfo = ctx.createOscillator(); A.flLfo.frequency.value = 6.3; A.flAmt = g(0);
+  A.wowLfo.connect(A.wowAmt).connect(A.wow.delayTime); A.flLfo.connect(A.flAmt).connect(A.wow.delayTime);
+  A.wowLfo.start(); A.flLfo.start();
+  A.tape = g(1);
+  A.tape.connect(A.sat).connect(A.lp).connect(A.hp).connect(A.wow).connect(A.comp).connect(A.master).connect(A.analyser).connect(ctx.destination);
+  A.verb = ctx.createConvolver(); A.verb.buffer = makeImpulse(2.8); A.verbIn = g(0); A.verbIn.connect(A.verb).connect(A.tape);
+
+  A.keys = g(0.55); A.duck = g(1); A.pan = ctx.createStereoPanner();
+  A.panLfo = ctx.createOscillator(); A.panLfo.frequency.value = 2.6; A.panAmt = g(0.3); A.panLfo.connect(A.panAmt).connect(A.pan.pan); A.panLfo.start();
+  A.keys.connect(A.pan).connect(A.duck).connect(A.tape); A.duck.connect(A.verbIn);
+  A.bass = g(0.75); A.bassLp = ctx.createBiquadFilter(); A.bassLp.type = 'lowpass'; A.bassLp.frequency.value = 650;
+  A.bass.connect(A.bassLp).connect(A.tape);
+  A.drums = g(0.8); A.drumLp = ctx.createBiquadFilter(); A.drumLp.type = 'lowpass'; A.drumLp.frequency.value = 7000;
+  A.drums.connect(A.drumLp).connect(A.tape); A.drumSend = g(0.25); A.drumLp.connect(A.drumSend).connect(A.verbIn);
+  A.lead = g(0.4); A.lead.connect(A.tape); A.leadSend = g(0.9); A.lead.connect(A.leadSend).connect(A.verbIn);
+
+  // rain: a steady hush plus drops on the glass (in tick); crackle: the record's surface. Both skip the warmth filter.
+  A.rain = g(0); const rs = ctx.createBufferSource(); rs.buffer = noiseBuf; rs.loop = true;
+  const rlp = ctx.createBiquadFilter(); rlp.type = 'lowpass'; rlp.frequency.value = 2600;
+  const rhp = ctx.createBiquadFilter(); rhp.type = 'highpass'; rhp.frequency.value = 400;
+  rs.connect(rhp).connect(rlp).connect(A.rain).connect(A.comp); rs.start();
+  A.drops = g(1); A.drops.connect(A.comp);
+  A.crackle = g(0); const cs = ctx.createBufferSource(); cs.buffer = crackleBuf; cs.loop = true;
+  const chp = ctx.createBiquadFilter(); chp.type = 'highpass'; chp.frequency.value = 900;
+  cs.connect(chp).connect(A.crackle).connect(A.comp); cs.start();
+  for (const d of KNOBS) apply(d.k);
+}
+
+function apply(k) {
+  if (!ctx) return;
+  const v = st.v[k], t = ctx.currentTime, set = (p, x) => p.setTargetAtTime(x, t, 0.05);
+  if (k === 'warmth') { set(A.lp.frequency, 900 + 15000 * Math.pow(1 - v, 2.2)); A.sat.curve = satCurve(1 + v * 2.5); }
+  if (k === 'wobble') { set(A.wowAmt.gain, v * 0.0028); set(A.flAmt.gain, v * 0.00025); }
+  if (k === 'space') set(A.verbIn.gain, v * 0.7);
+  if (k === 'crackle') set(A.crackle.gain, v * 0.55);
+  if (k === 'rain') set(A.rain.gain, v * v * 0.22);
+  if (k === 'volume') set(A.master.gain, v);
+}
+
+async function loadSet(name) {
+  if (sets[name]) return sets[name];
+  if (!loading[name]) loading[name] = (async () => {
+    const idx = await (loadSet.idx ||= fetch('samples/samples.json').then(r => r.json()));
+    const zones = await Promise.all(idx[name].zones.map(async ([note, layer, file]) => {
+      const buf = await ctx.decodeAudioData(await (await fetch('samples/' + file)).arrayBuffer());
+      return { note, layer, buf };
+    }));
+    sets[name] = zones;
+    return zones;
+  })();
+  return loading[name];
+}
+const needed = () => [st.keys, st.lead, st.bass, 'hat', 'openhat', 'snare', 'ghost', 'shaker'].filter(n => n !== 'rhodes');
+
+function sample(name, note, vel, t, dur, out, rel = 0.25) {
+  const z = sets[name]; if (!z) return;
+  const layers = Math.max(...z.map(x => x.layer)) + 1;
+  const layer = Math.min(layers - 1, Math.floor(vel * layers * 1.1));
+  let best = null, bd = Infinity;
+  const drum = name in DRUM;
+  const cands = z.filter(x => x.layer === layer);
+  if (drum) best = cands[Math.floor(Math.random() * cands.length)];
+  else for (const x of cands) { const d = Math.abs(x.note - note); if (d < bd) { bd = d; best = x; } }
+  if (!best) return;
+  const s = ctx.createBufferSource(); s.buffer = best.buf;
+  if (!drum) s.playbackRate.value = Math.pow(2, (note - best.note) / 12);
+  const g = ctx.createGain(); g.gain.setValueAtTime(vel, t);
+  g.gain.setTargetAtTime(0, t + dur, rel / 3);
+  s.connect(g).connect(out); s.start(t); s.stop(t + dur + rel * 2);
+}
+
+// A soft tine piano: two sine operators (the bark fades as the note rings) and a faint bell partial.
+function rhodes(note, vel, t, dur, out) {
+  const f = mtof(note), c = ctx.createOscillator(), m = ctx.createOscillator(), mg = ctx.createGain();
+  c.frequency.value = f; m.frequency.value = f;
+  mg.gain.setValueAtTime(f * (0.6 + vel * 1.6), t); mg.gain.setTargetAtTime(f * 0.15, t, 0.35);
+  m.connect(mg).connect(c.frequency);
+  const b = ctx.createOscillator(), bg = ctx.createGain(); b.frequency.value = f * 7.02;
+  bg.gain.setValueAtTime(vel * 0.03, t); bg.gain.setTargetAtTime(0, t, 0.06); b.connect(bg);
+  const a = ctx.createGain(), peak = vel * 0.32 * (note < 60 ? 1.15 : 1);
+  a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(peak, t + 0.006);
+  a.gain.setTargetAtTime(peak * 0.35, t + 0.006, 1.4); a.gain.setTargetAtTime(0, t + dur, 0.12);
+  c.connect(a); bg.connect(a); a.connect(out);
+  const end = t + dur + 0.8;
+  for (const o of [c, m, b]) { o.start(t); o.stop(end); }
+}
+function kick(vel, t) {
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.setValueAtTime(115, t); o.frequency.exponentialRampToValueAtTime(46, t + 0.11);
+  g.gain.setValueAtTime(vel * 1.1, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+  o.connect(g).connect(A.drums); o.start(t); o.stop(t + 0.55);
+  A.duck.gain.setTargetAtTime(0.72, t, 0.008); A.duck.gain.setTargetAtTime(1, t + 0.05, 0.14);
+}
+function drop(t) {
+  const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  s.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.value = 1800 + Math.random() * 4000; f.Q.value = 8;
+  g.gain.setValueAtTime(0.25 * st.v.rain * Math.random(), t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+  s.connect(f).connect(g).connect(A.drops); s.start(t, Math.random() * 1.5); s.stop(t + 0.05);
+}
+
+function play(ev, t, stepDur) {
+  const dur = ev.dur * stepDur;
+  if (ev.part === 'keys') { if (!st.parts.keys) return; st.keys === 'rhodes' ? rhodes(ev.note, ev.vel, t, dur, A.keys) : sample(st.keys, ev.note, ev.vel, t, dur, A.keys, 0.4); }
+  else if (ev.part === 'bass') { if (st.parts.bass) sample(st.bass, ev.note, ev.vel, t, dur, A.bass, 0.08); }
+  else if (ev.part === 'lead') { if (!st.parts.lead) return; st.lead === 'rhodes' ? rhodes(ev.note, ev.vel, t, dur, A.lead) : sample(st.lead, ev.note, ev.vel, t, dur, A.lead, 0.5); }
+  else { if (!st.parts.drums) return; ev.part === 'kick' ? kick(ev.vel, t) : sample(ev.part, 0, ev.vel, t, dur, A.drums, 0.06); }
+  vq.push({ t, ev });
+}
+
+// ---------- the clock ----------
+const clock = { on: false, n: 0, step: 0, next: 0, cur: null, prev: null, timer: 0 };
+function tick() {
+  const ahead = document.hidden ? 1.6 : 0.12; // timers slow to once a second in a hidden tab
+  while (clock.next < ctx.currentTime + ahead) {
+    const stepDur = 60 / st.v.tempo / 4;
+    if (clock.step === 0) {
+      clock.cur = Music.bar(song, clock.n, st.v.busy, clock.prev);
+      clock.prev = clock.cur.voicing;
+      vq.push({ t: clock.next, bar: clock.cur });
+    }
+    const swing = clock.step % 2 ? st.v.swing * stepDur * 0.62 : 0;
+    for (const ev of clock.cur.events) if (ev.step === clock.step) {
+      const late = ev.part === 'snare' ? 0.012 : 0;
+      play(ev, clock.next + swing + late + (ev.off || 0) + (Math.random() - 0.5) * 0.008, stepDur);
+    }
+    if (Math.random() < st.v.rain * 0.6) drop(clock.next + Math.random() * stepDur);
+    vq.push({ t: clock.next, step: clock.step });
+    clock.next += stepDur;
+    if (++clock.step === 16) { clock.step = 0; clock.n++; }
+  }
+}
+async function start() {
+  if (!ctx) initAudio();
+  await ctx.resume();
+  $('play').textContent = 'Loading…';
+  try { await Promise.all(needed().map(loadSet)); }
+  catch (e) { toast('Some samples could not load'); }
+  clock.on = true; clock.next = ctx.currentTime + 0.08; clock.step = 0;
+  clock.timer = setInterval(tick, 25); tick();
+  $('play').textContent = 'Stop'; $('play').classList.add('on');
+}
+function stop() {
+  clock.on = false; clearInterval(clock.timer);
+  ctx.suspend(); vq.length = 0;
+  $('play').textContent = 'Play'; $('play').classList.remove('on');
+}
+$('play').onclick = () => clock.on ? stop() : start();
+$('new').onclick = () => {
+  st.seed = 1 + Math.floor(Math.random() * 999999); song = Music.makeSong(st.seed, st.v.mood);
+  clock.n = 0; clock.prev = null; save(); scene.reseed(); toast('New song in ' + Music.NAMES[song.key] + (song.dark ? ' minor' : ' major'));
+};
+
+// ---------- controls ----------
+const knobEls = {};
+for (const d of KNOBS) {
+  const el = document.createElement('div'); el.className = 'knob'; el.title = d.name + ': drag up or down, double-tap to reset';
+  el.innerHTML = '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="24" fill="none" stroke="#2a313b" stroke-width="6" stroke-dasharray="113 151" transform="rotate(135 32 32)" stroke-linecap="round"/><circle class="arc" cx="32" cy="32" r="24" fill="none" stroke="#e0a458" stroke-width="6" stroke-linecap="round" transform="rotate(135 32 32)"/><line class="tick" x1="32" y1="32" x2="32" y2="14" stroke="#e8ecf1" stroke-width="3" stroke-linecap="round"/></svg><span></span><b>' + d.name + '</b>';
+  $('knobs').appendChild(el); knobEls[d.k] = el;
+  let y0 = 0, v0 = 0, lastTap = 0;
+  el.addEventListener('pointerdown', e => {
+    el.setPointerCapture(e.pointerId); y0 = e.clientY; v0 = st.v[d.k];
+    const now = Date.now(); if (now - lastTap < 320) setKnob(d, d.def, true); lastTap = now;
+  });
+  el.addEventListener('pointermove', e => {
+    if (!el.hasPointerCapture(e.pointerId)) return;
+    setKnob(d, clamp(v0 + (y0 - e.clientY) / 160 * (d.max - d.min), d.min, d.max));
+  });
+  el.addEventListener('pointerup', () => save());
+  drawKnob(d);
+}
+function drawKnob(d) {
+  const el = knobEls[d.k], f = (st.v[d.k] - d.min) / (d.max - d.min);
+  el.querySelector('.arc').setAttribute('stroke-dasharray', (113 * f).toFixed(1) + ' 151');
+  el.querySelector('.tick').setAttribute('transform', 'rotate(' + (-135 + 270 * f) + ' 32 32)');
+  el.querySelector('span').textContent = d.fmt(st.v[d.k]);
+}
+let moodT;
+function setKnob(d, v, announce) {
+  const wasDark = st.v.mood < 0.5;
+  st.v[d.k] = v; drawKnob(d); apply(d.k);
+  if (d.k === 'mood' && (v < 0.5) !== wasDark) {
+    clearTimeout(moodT);
+    moodT = setTimeout(() => { song = Music.makeSong(st.seed, st.v.mood); clock.prev = null; toast(song.dark ? 'Sad: minor chords from the next bar' : 'Bright: major chords from the next bar'); }, 300);
+  }
+  if (announce) { toast(d.name + ' back to ' + d.fmt(v)); save(); }
+}
+for (const [p, name] of PARTS) {
+  const b = document.createElement('button'); b.textContent = name; b.title = 'Turn the ' + name.toLowerCase() + ' on or off';
+  const show = () => b.classList.toggle('on', !!st.parts[p]); show();
+  b.onclick = () => { st.parts[p] ^= 1; show(); save(); toast(name + (st.parts[p] ? ' on' : ' off')); };
+  $('parts').appendChild(b);
+}
+for (const id of ['keys', 'lead', 'bass']) {
+  const s = $(id); s.value = st[id];
+  s.onchange = async () => {
+    st[id] = s.value; save();
+    toast(s.options[s.selectedIndex].text);
+    if (ctx && s.value !== 'rhodes') try { await loadSet(s.value); } catch (e) { toast('That sound could not load'); }
+  };
+}
+
+// ---------- the live view: a window on a rainy city, a record player and a lamp ----------
+const scene = (() => {
+  const cv = $('scene'), g = cv.getContext('2d');
+  let W = 0, H = 0, dpr = 1, city = [], stars = [], rain = [], drops = [], motes = [], ripples = [];
+  let angle = 0, kickGlow = 0, chordFlash = 0, label = '', secName = '', lastT = performance.now();
+  function size() {
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    W = cv.clientWidth; H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr;
+    reseed();
+  }
+  function reseed() {
+    const r = Music.rng(st.seed * 7 + 3);
+    city = []; let x = -10;
+    while (x < W + 10) {
+      const w = 26 + r() * 50, h = H * (0.12 + r() * 0.3), wins = [];
+      for (let yy = 8; yy < h - 6; yy += 11) for (let xx = 5; xx < w - 6; xx += 9) wins.push({ x: xx, y: yy, on: r() < 0.3, hot: 0 });
+      city.push({ x, w, h, wins, far: r() < 0.45 }); x += w + 2 + r() * 6;
+    }
+    stars = Array.from({ length: 40 }, () => ({ x: r() * W, y: r() * H * 0.45, p: r() * 6 }));
+  }
+  const lerp = (a, b, f) => a + (b - a) * f;
+  const mix = (c1, c2, f) => 'rgb(' + c1.map((c, i) => Math.round(lerp(c, c2[i], f))).join(',') + ')';
+
+  function onEvent(e) {
+    if (e.bar) {
+      label = e.bar.chord.label; secName = e.bar.section.name; chordFlash = 1;
+      for (const b of city) for (const w of b.wins) if (Math.random() < 0.06) w.on = !w.on;
+    } else if (e.ev) {
+      const p = e.ev.part;
+      if (p === 'kick') kickGlow = Math.max(kickGlow, e.ev.vel);
+      if (p === 'lead' || p === 'tap') {
+        const fx = clamp((e.ev.note - 58) / 36, 0, 1);
+        motes.push({ x: W * 0.2 + fx * W * 0.6, y: H * 0.78, vy: -20 - e.ev.vel * 30, a: 1, r: 3 + e.ev.vel * 4, hue: 30 + fx * 180 });
+        const b = city[Math.floor(fx * (city.length - 1))]; if (b && b.wins.length) { const w = b.wins[Math.floor(Math.random() * b.wins.length)]; w.on = true; w.hot = 1; }
+      }
+      if (p === 'snare') chordFlash = Math.max(chordFlash, 0.25);
+    }
+  }
+
+  function frame(now) {
+    const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+    if (ctx && clock.on) { const t = ctx.currentTime; while (vq.length && vq[0].t <= t) onEvent(vq.shift()); }
+    const v = st.v, mood = v.mood, warm = v.warmth;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const wob = v.wobble * (clock.on ? 1 : 0.3);
+    g.translate(0, Math.sin(now / 900) * wob * 3);
+
+    // sky and city, seen through the window
+    const sky = g.createLinearGradient(0, 0, 0, H * 0.75);
+    sky.addColorStop(0, mix([10, 14, 34], [40, 30, 78], mood)); sky.addColorStop(1, mix([34, 38, 70], [226, 130, 96], mood * 0.9));
+    g.fillStyle = sky; g.fillRect(0, -10, W, H + 20);
+    for (const s of stars) { g.fillStyle = 'rgba(255,255,255,' + ((1 - mood) * 0.6 * (0.5 + 0.5 * Math.sin(now / 700 + s.p))) + ')'; g.fillRect(s.x, s.y, 1.5, 1.5); }
+    g.fillStyle = mix([255, 240, 220], [255, 200, 150], mood); g.globalAlpha = 0.85;
+    g.beginPath(); g.arc(W * 0.78, H * 0.16, 14 + kickGlow * 2, 0, 7); g.fill(); g.globalAlpha = 1;
+    const ground = H * 0.75;
+    for (const pass of [true, false]) for (const b of city) {
+      if (b.far !== pass) continue;
+      const top = ground - b.h * (pass ? 1.25 : 1);
+      g.fillStyle = pass ? mix([26, 28, 52], [92, 60, 92], mood) : mix([14, 15, 28], [44, 30, 50], mood);
+      g.fillRect(b.x, top, b.w, ground - top);
+      if (pass) continue;
+      for (const w of b.wins) {
+        if (!w.on && w.hot <= 0) continue;
+        g.fillStyle = w.hot > 0 ? 'rgba(255,236,190,' + (0.5 + w.hot * 0.5) + ')' : 'rgba(255,200,120,' + (0.35 + chordFlash * 0.25) + ')';
+        g.fillRect(b.x + w.x, top + w.y, 4, 5); w.hot -= dt * 0.8;
+      }
+    }
+    // rain outside
+    const want = Math.floor(v.rain * 260);
+    while (rain.length < want) rain.push({ x: Math.random() * W * 1.2, y: Math.random() * H, s: 300 + Math.random() * 300 });
+    rain.length = Math.min(rain.length, want);
+    g.strokeStyle = 'rgba(190,210,255,.28)'; g.lineWidth = 1; g.beginPath();
+    for (const d of rain) { d.y += d.s * dt; d.x -= d.s * dt * 0.15; if (d.y > ground) { d.y = -10; d.x = Math.random() * W * 1.2; } g.moveTo(d.x, d.y); g.lineTo(d.x + 2.5, d.y - 12); }
+    g.stroke();
+    // drops on the glass
+    if (Math.random() < v.rain * 0.4) drops.push({ x: Math.random() * W, y: Math.random() * ground * 0.9, r: 1.5 + Math.random() * 2.5, vy: 0 });
+    for (const d of drops) { if (Math.random() < 0.01) d.vy = 25 + Math.random() * 40; d.y += d.vy * dt; }
+    drops = drops.filter(d => d.y < ground).slice(-140);
+    g.fillStyle = 'rgba(210,225,255,.35)';
+    for (const d of drops) { g.beginPath(); g.arc(d.x, d.y, d.r, 0, 7); g.fill(); }
+
+    // the room: wall around the window, the sill, the lamp and the record
+    const wall = mix([22, 18, 24], [58, 40, 36], warm * 0.6 + mood * 0.3);
+    g.fillStyle = wall; const fr = 14;
+    g.fillRect(0, 0, W, fr); g.fillRect(0, 0, fr, ground); g.fillRect(W - fr, 0, fr, ground);
+    g.fillRect(W / 2 - 4, 0, 8, ground); g.fillRect(0, ground * 0.46, W, 6);
+    g.fillStyle = mix([40, 30, 28], [92, 62, 44], warm); g.fillRect(0, ground, W, H - ground + 10);
+    g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, ground, W, 5);
+    const lx = W * 0.84, ly = ground - 34, glowR = 70 + kickGlow * 30 + v.space * 40;
+    const lampC = warm > 0.5 ? '255,176,90' : '255,226,180';
+    const lg = g.createRadialGradient(lx, ly, 4, lx, ly, glowR * 2.2);
+    lg.addColorStop(0, 'rgba(' + lampC + ',' + (0.38 + kickGlow * 0.25) + ')'); lg.addColorStop(1, 'rgba(' + lampC + ',0)');
+    g.fillStyle = lg; g.fillRect(lx - glowR * 2.2, ly - glowR * 2.2, glowR * 4.4, glowR * 4.4);
+    g.fillStyle = '#1c1714'; g.fillRect(lx - 2, ly, 4, 34); g.fillRect(lx - 14, ground - 4, 28, 4);
+    g.fillStyle = 'rgba(' + lampC + ',.95)'; g.beginPath(); g.moveTo(lx - 18, ly + 4); g.lineTo(lx + 18, ly + 4); g.lineTo(lx + 9, ly - 16); g.lineTo(lx - 9, ly - 16); g.fill();
+    // record player
+    const px = W * 0.24, py = ground + (H - ground) * 0.48, pr = Math.min(48, (H - ground) * 0.42, W * 0.14);
+    g.fillStyle = '#231c18'; g.fillRect(px - pr * 1.35, py - pr * 1.12, pr * 2.9, pr * 2.24);
+    if (clock.on) angle += dt * (v.tempo / 75) * 3.46; // 33 rpm at 75 BPM
+    g.save(); g.translate(px, py); g.rotate(angle);
+    g.fillStyle = '#0b0b0c'; g.beginPath(); g.arc(0, 0, pr, 0, 7); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.06)'; for (let rr = pr * 0.45; rr < pr; rr += 4) { g.beginPath(); g.arc(0, 0, rr, 0, 7); g.stroke(); }
+    g.fillStyle = mix([90, 110, 200], [224, 164, 88], mood); g.beginPath(); g.arc(0, 0, pr * 0.32, 0, 7); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(-1, -pr * 0.3, 2, pr * 0.18);
+    g.restore();
+    g.strokeStyle = '#b9b2a6'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(px + pr * 1.2, py - pr * 0.9); g.lineTo(px + pr * 0.95, py + pr * 0.1); g.lineTo(px + pr * 0.55, py + pr * 0.35); g.stroke();
+    // dust on the record, as much as there is crackle
+    if (clock.on) for (let i = 0; i < v.crackle * 6; i++) if (Math.random() < 0.5) {
+      const a = Math.random() * 7, rr = pr * (0.4 + Math.random() * 0.6);
+      g.fillStyle = 'rgba(255,250,235,' + Math.random() * 0.8 + ')'; g.fillRect(px + Math.cos(a) * rr, py + Math.sin(a) * rr, 1.5, 1.5);
+    }
+    // melody notes rising like steam
+    for (const m of motes) { m.y += m.vy * dt; m.x += Math.sin(m.y / 18) * 0.4; m.a -= dt * 0.35; }
+    motes = motes.filter(m => m.a > 0);
+    for (const m of motes) { g.fillStyle = 'hsla(' + m.hue + ',80%,75%,' + m.a + ')'; g.beginPath(); g.arc(m.x, m.y, m.r, 0, 7); g.fill(); }
+    for (const r of ripples) { r.r += dt * 120; r.a -= dt * 1.2; g.strokeStyle = 'rgba(255,230,190,' + Math.max(0, r.a) + ')'; g.lineWidth = 2; g.beginPath(); g.arc(r.x, r.y, r.r, 0, 7); g.stroke(); }
+    ripples = ripples.filter(r => r.a > 0);
+
+    // tape: soft scan lines when it wobbles, and the warmth as an amber wash
+    if (wob > 0.05) { g.fillStyle = 'rgba(0,0,0,' + wob * 0.12 + ')'; for (let y = (now / 40) % 4; y < H; y += 4) g.fillRect(0, y, W, 1); }
+    g.fillStyle = 'rgba(255,150,60,' + warm * 0.08 + ')'; g.fillRect(0, -10, W, H + 20);
+
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.font = '600 12px ui-monospace,Menlo,monospace'; g.fillStyle = 'rgba(232,236,241,.8)';
+    g.fillText(clock.on ? label + '   ' + Math.round(v.tempo) + ' BPM   ' + (secName === 'A' || secName === 'B' ? 'part ' + secName : secName) : 'tap Play, then tap the window to play along', 22, 32);
+    kickGlow *= Math.pow(0.02, dt); chordFlash *= Math.pow(0.1, dt);
+    requestAnimationFrame(frame);
+  }
+
+  // Tapping the window plays a note of the scale: further right is higher.
+  cv.addEventListener('pointerdown', async e => {
+    if (!ctx) { initAudio(); }
+    await ctx.resume();
+    if (st.lead !== 'rhodes') try { await loadSet(st.lead); } catch (err) { return; }
+    const rect = cv.getBoundingClientRect(), fx = (e.clientX - rect.left) / rect.width, fy = (e.clientY - rect.top) / rect.height;
+    const deg = Math.round(fx * 9) + 2, note = Music.leadNote(song, deg), vel = clamp(1 - fy * 0.6, 0.35, 0.9);
+    const t = clock.on ? clock.next : ctx.currentTime + 0.01; // on the next sixteenth, so it lands on the beat
+    const sDur = 60 / st.v.tempo / 4;
+    st.lead === 'rhodes' ? rhodes(note, vel, t, sDur * 4, A.lead) : sample(st.lead, note, vel, t, sDur * 4, A.lead, 0.5);
+    ripples.push({ x: e.clientX - rect.left, y: e.clientY - rect.top, r: 4, a: 1 });
+    onEvent({ ev: { part: 'tap', note, vel } });
+  });
+  addEventListener('resize', size);
+  size(); requestAnimationFrame(frame);
+  return { reseed };
+})();
+
+window.lofi = { st, clock, sets, get ctx() { return ctx; } }; // for the tests
+</script>
+</body>
+</html>

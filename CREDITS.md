@@ -1,0 +1,17 @@
+# Credits
+
+The recorded instruments in `samples/` are all released under CC0 1.0 (public domain). They were collected and
+cut for simirythm, a sister project.
+
+From the Versilian Community Sample Library by Versilian Studios (https://github.com/sgossner/VCSL): piano (the
+Yamaha upright piano, its two softest layers), vibes (the vibraphone with soft mallets), and hat, openhat,
+snare, ghost and shaker.
+
+From the Versilian Studios Chamber Orchestra 2, Community Edition (https://github.com/sgossner/VSCO-2-CE):
+upright, the solo contrabass played pizzicato.
+
+From FreePats (https://freepats.zenvoid.org): epiano (the FM Synthesized Piano #1, recorded from the Hexter
+synth), bass (the Bass Guitar YR, finger, sampled by Andrea Biasior from a Yamaha RBX) and nylon (the Spanish
+Classical Guitar).
+
+The Rhodes, the kick, the rain, the crackle, the reverb and the tape effects are this project's own code.

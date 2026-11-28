@@ -1,0 +1,40 @@
+"""Opens the page in headless Chrome at phone size, plays for a few seconds, and checks that bars go by, the samples
+load and the console stays clean. Needs selenium: python3 tests/smoke.py [screenshot.png]"""
+import functools, http.server, os, sys, threading, time
+from selenium import webdriver
+from selenium.webdriver.common.by import By
+
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=root)
+handler.log_message = lambda *a: None
+srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+opt = webdriver.ChromeOptions()
+for a in ['--headless=new', '--window-size=390,844', '--mute-audio', '--autoplay-policy=no-user-gesture-required']:
+    opt.add_argument(a)
+opt.set_capability('goog:loggingPrefs', {'browser': 'ALL'})
+d = webdriver.Chrome(options=opt)
+try:
+    d.get('http://127.0.0.1:%d/index.html' % srv.server_address[1])
+    d.execute_script('localStorage.clear()')
+    d.refresh()
+    d.find_element(By.ID, 'play').click()
+    for _ in range(60):
+        if d.execute_script('return lofi.clock.on'): break
+        time.sleep(0.25)
+    time.sleep(7)
+    n = d.execute_script('return lofi.clock.n')
+    loaded = d.execute_script('return Object.keys(lofi.sets).sort()')
+    d.find_element(By.ID, 'scene').click()
+    d.find_element(By.ID, 'new').click()
+    time.sleep(1)
+    if len(sys.argv) > 1: d.save_screenshot(sys.argv[1])
+    errors = [l for l in d.get_log('browser') if l['level'] == 'SEVERE']
+    print('bars played:', n, '| sample sets:', loaded)
+    assert n >= 1, 'no bar went by'
+    assert {'epiano', 'vibes', 'bass', 'hat', 'snare'} - set(loaded) == {'epiano'}, loaded
+    assert not errors, errors
+    print('ok')
+finally:
+    d.quit(); srv.shutdown()
