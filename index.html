@@ -41,6 +41,7 @@ select{flex:1;min-width:0;font-size:13px}
   <div id="knobs"></div>
   <div class="row" id="parts"></div>
   <div class="row">
+    <select id="style" title="The place the music comes from: its scale, chords, tempo, beat and sounds"><option value="">Style: lo-fi</option></select>
     <select id="keys" title="What plays the chords"><option value="rhodes">Keys: Rhodes</option><option value="epiano">Keys: FM piano</option><option value="piano">Keys: piano</option></select>
     <select id="lead" title="What plays the melody"><option value="vibes">Lead: vibes</option><option value="piano">Lead: piano</option><option value="nylon">Lead: guitar</option><option value="rhodes">Lead: Rhodes</option></select>
     <select id="bass" title="What plays the bass"><option value="bass">Bass: electric</option><option value="upright">Bass: upright</option></select>
@@ -64,19 +65,28 @@ const KNOBS = [
   { k: 'volume', name: 'Volume', min: 0, max: 1, def: 0.8, fmt: pct },
 ];
 const PARTS = [['keys', 'Keys'], ['bass', 'Bass'], ['drums', 'Drums'], ['lead', 'Melody']];
-const DRUM = { kick: 1, snare: 1, hat: 1, openhat: 1, ghost: 1, shaker: 1 };
+const DRUM = { kick: 1, snare: 1, hat: 1, openhat: 1, ghost: 1, shaker: 1, rim: 1 };
+// the regional styles' names in the Style menu (music.js's STYLES)
+const STYLE_NAMES = { celtic: 'Celtic', galicia: 'Galician', flamenco: 'Flamenco', rioja: 'Riojan', soul: 'Soul',
+  techno: 'Techno', japan: 'Japanese', india: 'Indian', china: 'Chinese', hijaz: 'Arabic', persian: 'Persian',
+  steppe: 'Steppe', forro: 'Forró', cumbia: 'Cumbia', afrobeat: 'Afrobeat', bossa: 'Bossa nova', fado: 'Fado',
+  tango: 'Tango', country: 'Country', andean: 'Andean', reggae: 'Reggae', balkan: 'Balkan', slavic: 'Slavic',
+  mexico: 'Mexican', victorian: 'Victorian', dungeon: 'Dungeon' };
+
 function pct(v) { return Math.round(v * 100) + '%'; }
 const $ = id => document.getElementById(id);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+for (const k of Object.keys(Music.STYLES))
+  $('style').insertAdjacentHTML('beforeend', '<option value="' + k + '">Style: ' + (STYLE_NAMES[k] || k) + '</option>');
 
-const st = { seed: 1 + Math.floor(Math.random() * 999999), v: {}, parts: { keys: 1, bass: 1, drums: 1, lead: 1 }, keys: 'rhodes', lead: 'vibes', bass: 'bass' };
+const st = { seed: 1 + Math.floor(Math.random() * 999999), v: {}, parts: { keys: 1, bass: 1, drums: 1, lead: 1 }, keys: 'rhodes', lead: 'vibes', bass: 'bass', style: '' };
 for (const d of KNOBS) st.v[d.k] = d.def;
 try {
   const s = JSON.parse(localStorage.getItem('lofi-lounge.v1') || 'null');
   if (s && typeof s === 'object') {
     for (const d of KNOBS) if (Number.isFinite(s.v?.[d.k])) st.v[d.k] = clamp(s.v[d.k], d.min, d.max);
     for (const p of PARTS) if (s.parts && p[0] in s.parts) st.parts[p[0]] = s.parts[p[0]] ? 1 : 0;
-    for (const id of ['keys', 'lead', 'bass']) if ([...$(id).options].some(o => o.value === s[id])) st[id] = s[id];
+    for (const id of ['keys', 'lead', 'bass', 'style']) if ([...$(id).options].some(o => o.value === s[id])) st[id] = s[id];
     if (Number.isInteger(s.seed) && s.seed > 0) st.seed = s.seed;
   }
 } catch (e) { /* a broken save just means the defaults */ }
@@ -86,7 +96,8 @@ let toastT;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1600); }
 
 // ---------- audio ----------
-let ctx = null, A = {}, song = Music.makeSong(st.seed, st.v.mood);
+const newSong = () => Music.makeSong(st.seed, st.v.mood, st.style || undefined);
+let ctx = null, A = {}, song = newSong();
 const sets = {}, loading = {};
 let noiseBuf, crackleBuf;
 const vq = []; // things for the view to show when their time comes
@@ -184,7 +195,7 @@ async function loadSet(name) {
   })();
   return loading[name];
 }
-const needed = () => [st.keys, st.lead, st.bass, 'hat', 'openhat', 'snare', 'ghost', 'shaker'].filter(n => n !== 'rhodes');
+const needed = () => [st.keys, st.lead, st.bass, 'hat', 'openhat', 'snare', 'ghost', 'shaker', 'rim'].filter(n => n !== 'rhodes');
 
 function sample(name, note, vel, t, dur, out, rel = 0.25) {
   const z = sets[name]; if (!z) return;
@@ -280,7 +291,7 @@ function stop() {
 }
 $('play').onclick = () => clock.on ? stop() : start();
 $('new').onclick = () => {
-  st.seed = 1 + Math.floor(Math.random() * 999999); song = Music.makeSong(st.seed, st.v.mood);
+  st.seed = 1 + Math.floor(Math.random() * 999999); song = newSong(); styleKnobs();
   clock.n = 0; clock.prev = null; save(); scene.reseed(); toast('New song in ' + Music.NAMES[song.key] + (song.dark ? ' minor' : ' major'));
 };
 
@@ -314,7 +325,7 @@ function setKnob(d, v, announce) {
   st.v[d.k] = v; drawKnob(d); apply(d.k);
   if (d.k === 'mood' && (v < 0.5) !== wasDark) {
     clearTimeout(moodT);
-    moodT = setTimeout(() => { song = Music.makeSong(st.seed, st.v.mood); clock.prev = null; toast(song.dark ? 'Sad: minor chords from the next bar' : 'Bright: major chords from the next bar'); }, 300);
+    moodT = setTimeout(() => { song = newSong(); clock.prev = null; toast(song.dark ? 'Sad: minor chords from the next bar' : 'Bright: major chords from the next bar'); }, 300);
   }
   if (announce) { toast(d.name + ' back to ' + d.fmt(v)); save(); }
 }
@@ -324,6 +335,20 @@ for (const [p, name] of PARTS) {
   b.onclick = () => { st.parts[p] ^= 1; show(); save(); toast(name + (st.parts[p] ? ' on' : ' off')); };
   $('parts').appendChild(b);
 }
+// A style's song brings its tempo and swing to the knobs (they can still be turned)
+function styleKnobs() {
+  if (!song.style) return;
+  for (const d of KNOBS) if (d.k === 'tempo' || d.k === 'swing') setKnob(d, clamp(song[d.k], d.min, d.max));
+}
+// Picking a style plays it from the next bar, with its tempo, swing and sounds
+$('style').value = st.style;
+$('style').onchange = async () => {
+  st.style = $('style').value; song = newSong(); clock.prev = null; styleKnobs();
+  const inst = Music.STYLES[st.style]?.inst || { keys: 'rhodes', lead: 'vibes', bass: 'bass' };
+  for (const id of ['keys', 'lead', 'bass']) $(id).value = st[id] = inst[id];
+  save(); toast($('style').options[$('style').selectedIndex].text.replace('Style: ', '') + ' from the next bar');
+  if (ctx) try { await Promise.all(needed().map(loadSet)); } catch (e) { toast('Some samples could not load'); }
+};
 for (const id of ['keys', 'lead', 'bass']) {
   const s = $(id); s.value = st[id];
   s.onchange = async () => {
@@ -480,7 +505,7 @@ const scene = (() => {
   return { reseed };
 })();
 
-window.lofi = { st, clock, sets, get ctx() { return ctx; } }; // for the tests
+window.lofi = { st, clock, sets, get ctx() { return ctx; }, get song() { return song; } }; // for the tests
 </script>
 </body>
 </html>

@@ -29,6 +29,12 @@ try:
     d.find_element(By.ID, 'scene').click()
     d.find_element(By.ID, 'new').click()
     time.sleep(1)
+    # a regional style: its tempo, swing and sounds arrive, and the bars go on
+    d.execute_script("const s = document.getElementById('style'); s.value = 'flamenco'; s.onchange()")
+    time.sleep(4)
+    style = d.execute_script('return [lofi.song.style, lofi.st.v.tempo, lofi.st.lead, lofi.clock.n, Object.keys(lofi.sets).includes("rim")]')
+    print('flamenco:', style)
+    assert style[0] == 'flamenco' and 78 <= style[1] <= 92 and style[2] == 'nylon' and style[4], style
     if len(sys.argv) > 1: d.save_screenshot(sys.argv[1])
     errors = [l for l in d.get_log('browser') if l['level'] == 'SEVERE']
     print('bars played:', n, '| sample sets:', loaded)

@@ -19,6 +19,10 @@ melody, and mood switches between bright major chords and sad minor ones. New so
 beat and melody. The four buttons turn the keys, bass, drums and melody on and off, and the menus choose what
 plays each part.
 
+The Style menu plays the lounge in the manner of a place: flamenco, bossa nova, Celtic, Japanese, reggae, tango
+and twenty more. Each style brings its own scale for the melody, its chords, its tempo and swing, its beat and
+the way the keys play, and it picks the sounds that suit it from the menus. The instruments stay the same.
+
 Tapping the window plays a note of the song's scale on the melody sound, higher further right and louder
 further up, and it lands on the next sixteenth so it stays in time. In the view, the city's windows light up
 with the chords and the melody, the lamp pulses with the kick, notes rise from the record, the record spins at
@@ -30,7 +34,8 @@ Settings and the current song are kept in the browser under `lofi-lounge.v1`.
 
 `music.js` writes the music as plain numbers: a song is a key and two four-bar chord loops, and each bar becomes
 a list of notes and drum hits on sixteen steps. The song follows the form intro, A, B, A, break, B, and then
-starts again. `index.html` plays those through Web Audio, with a clock that schedules a little ahead, so the
+starts again. The regional styles are a table in `music.js` (`STYLES`) that `makeSong` and `bar` read; with no
+style the songs are exactly the plain lounge's. `index.html` plays those through Web Audio, with a clock that schedules a little ahead, so the
 timing holds even when the page is busy. The Rhodes and the kick are synthesized, the other instruments are CC0
 recordings in `samples/` (see CREDITS.md), and the rain and crackle are generated noise.
 
