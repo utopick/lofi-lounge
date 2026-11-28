@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0d0f12">
-<title>Lo-fi Room</title>
+<title>Lo-fi Lounge</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%2230%22 fill=%22%230b0b0c%22/%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%2210%22 fill=%22%23e0a458%22/%3E%3C/svg%3E">
 <style>
 :root{--paper:#0d0f12;--paper2:#161a20;--ink:#e8ecf1;--muted:#8a94a3;--rule:#2a313b;--accent:#e0a458;--tint:rgba(224,164,88,.14)}
@@ -50,7 +50,7 @@ select{flex:1;min-width:0;font-size:13px}
 <script src="music.js"></script>
 <script>
 'use strict';
-// Storage key: lofi.v1 (knobs, parts, instruments, seed).
+// Storage key: lofi-lounge.v1 (knobs, parts, instruments, seed).
 const KNOBS = [
   { k: 'tempo', name: 'Tempo', min: 60, max: 95, def: 75, fmt: v => Math.round(v) + '' },
   { k: 'swing', name: 'Swing', min: 0, max: 1, def: 0.35, fmt: pct },
@@ -72,7 +72,7 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const st = { seed: 1 + Math.floor(Math.random() * 999999), v: {}, parts: { keys: 1, bass: 1, drums: 1, lead: 1 }, keys: 'rhodes', lead: 'vibes', bass: 'bass' };
 for (const d of KNOBS) st.v[d.k] = d.def;
 try {
-  const s = JSON.parse(localStorage.getItem('lofi.v1') || 'null');
+  const s = JSON.parse(localStorage.getItem('lofi-lounge.v1') || 'null');
   if (s && typeof s === 'object') {
     for (const d of KNOBS) if (Number.isFinite(s.v?.[d.k])) st.v[d.k] = clamp(s.v[d.k], d.min, d.max);
     for (const p of PARTS) if (s.parts && p[0] in s.parts) st.parts[p[0]] = s.parts[p[0]] ? 1 : 0;
@@ -80,7 +80,7 @@ try {
     if (Number.isInteger(s.seed) && s.seed > 0) st.seed = s.seed;
   }
 } catch (e) { /* a broken save just means the defaults */ }
-const save = () => { try { localStorage.setItem('lofi.v1', JSON.stringify(st)); } catch (e) {} };
+const save = () => { try { localStorage.setItem('lofi-lounge.v1', JSON.stringify(st)); } catch (e) {} };
 
 let toastT;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1600); }

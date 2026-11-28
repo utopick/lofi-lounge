@@ -1,11 +1,11 @@
-# Lo-fi Room
+# Lo-fi Lounge
 
-Lo-fi Room plays endless chill lo-fi hip hop in the browser, the kind made for studying: a mellow Rhodes on
+Lo-fi Lounge plays endless chill lo-fi hip hop in the browser, the kind made for studying: a mellow Rhodes on
 jazzy seventh and ninth chords, dusty swung drums, a soft bass, a sparse melody, vinyl crackle and rain. You
-steer it with knobs while it plays, and the window at the top is a live view of the room that follows the music
+steer it with knobs while it plays, and the window at the top is a live view of the lounge that follows the music
 and your hands.
 
-![The room at night, with the knobs below](docs/screenshot.png)
+![The lounge at night, with the knobs below](docs/screenshot.png)
 
 ## Using it
 
@@ -24,7 +24,7 @@ further up, and it lands on the next sixteenth so it stays in time. In the view,
 with the chords and the melody, the lamp pulses with the kick, notes rise from the record, the record spins at
 the tempo, the rain follows the rain knob and the sky turns from night to sunset as the mood gets brighter.
 
-Settings and the current song are kept in the browser under `lofi.v1`.
+Settings and the current song are kept in the browser under `lofi-lounge.v1`.
 
 ## How it's made
 
