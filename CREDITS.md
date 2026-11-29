@@ -14,4 +14,8 @@ From FreePats (https://freepats.zenvoid.org): epiano (the FM Synthesized Piano #
 synth), bass (the Bass Guitar YR, finger, sampled by Andrea Biasior from a Yamaha RBX) and nylon (the Spanish
 Classical Guitar).
 
+The room's pixel art in `img/atlas.png` was supplied by the project's owner (the original is
+`resources/Atlas de sprites del apartamento nocturno.png`; the copy has hard alpha edges, which removes the
+soft red halos).
+
 The Rhodes, the kick, the rain, the crackle, the reverb and the tape effects are this project's own code.

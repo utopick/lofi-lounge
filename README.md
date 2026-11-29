@@ -23,10 +23,16 @@ The Style menu plays the lounge in the manner of a place: flamenco, bossa nova, 
 and twenty more. Each style brings its own scale for the melody, its chords, its tempo and swing, its beat and
 the way the keys play, and it picks the sounds that suit it from the menus. The instruments stay the same.
 
-Tapping the window plays a note of the song's scale on the melody sound, higher further right and louder
-further up, and it lands on the next sixteenth so it stays in time. In the view, the city's windows light up
-with the chords and the melody, the lamp pulses with the kick, notes rise from the record, the record spins at
-the tempo, the rain follows the rain knob and the sky turns from night to sunset as the mood gets brighter.
+The view at the top is a lounge at night, put together from the pixel-art sprites in `img/atlas.png`. Each
+new song lays the room out a little differently (what stands on the cabinet, what fills its cubbies, where the
+pouf, the bench and the plants go). While the music plays, the record turns at the tempo, the TV shows a lake,
+a game or the weather depending on the knobs, the receiver's meters follow the mix, the lamp pulses with the
+kick, windows light up across the city with each chord, and the cat sleeps when it's quiet, sits up with the
+band and goes for a walk when it gets busy. The sky turns from night to dusk as the mood gets brighter, and the
+rain on the glass follows the rain knob. When the room is wider than the screen, the camera drifts across it,
+and you can drag to look around. Tapping the room plays a note of the song's scale on the melody sound, higher
+further right and louder further up, landing on the next sixteenth so it stays in time; tapping the cat sends
+it somewhere else.
 
 Settings and the current song are kept in the browser under `lofi-lounge.v1`.
 
