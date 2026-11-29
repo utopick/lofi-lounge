@@ -35,6 +35,20 @@ try:
     style = d.execute_script('return [lofi.song.style, lofi.st.v.tempo, lofi.st.lead, lofi.clock.n, Object.keys(lofi.sets).includes("rim")]')
     print('flamenco:', style)
     assert style[0] == 'flamenco' and 78 <= style[1] <= 92 and style[2] == 'nylon' and style[4], style
+    # every instrument opens, and a sweep across its front view finds notes or drums in range
+    for inst in ['keyboard', 'guitar', 'bass', 'drums', 'kalimba']:
+        d.execute_script('lofi.player.open(arguments[0])', inst)
+        time.sleep(0.6)
+        hits = d.execute_script("""const c = document.getElementById('playcv').getBoundingClientRect(), out = [];
+          for (let x = 2; x < c.width; x += 4) for (let y = 2; y < c.height; y += 6) { const h = lofi.player.hitTest(x, y); if (h) out.push(h.note ?? h.part ?? 'strum'); }
+          return [...new Set(out)];""")
+        notes = [h for h in hits if isinstance(h, (int, float))]
+        print(inst, len(hits), 'targets', (min(notes), max(notes)) if notes else hits)
+        want = {'keyboard': 29, 'guitar': 30, 'bass': 20, 'drums': 6, 'kalimba': 15}[inst]
+        assert len(hits) >= want, (inst, hits)
+        assert all(21 <= n <= 108 for n in notes), (inst, notes)
+        if len(sys.argv) > 2: d.save_screenshot(sys.argv[2] + '_' + inst + '.png')
+    d.execute_script('lofi.player.close()')
     if len(sys.argv) > 1: d.save_screenshot(sys.argv[1])
     errors = [l for l in d.get_log('browser') if l['level'] == 'SEVERE']
     print('bars played:', n, '| sample sets:', loaded)

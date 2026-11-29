@@ -27,12 +27,20 @@ The view at the top is a lounge at night, put together from the pixel-art sprite
 new song lays the room out a little differently (what stands on the cabinet, what fills its cubbies, where the
 pouf, the bench and the plants go). While the music plays, the record turns at the tempo, the TV shows a lake,
 a game or the weather depending on the knobs, the receiver's meters follow the mix, the lamp pulses with the
-kick, windows light up across the city with each chord, and the cat sleeps when it's quiet, sits up with the
-band and goes for a walk when it gets busy. The sky turns from night to dusk as the mood gets brighter, and the
+kick, windows light up across the city with each chord, and the cat sleeps on the pouf while the music is off,
+wakes when it starts, grooms itself, and now and then jumps down for a walk that keeps time with the music (a
+trot when it's busy). When the music stops it walks home and curls up again. The sky turns from night to dusk as the mood gets brighter, and the
 rain on the glass follows the rain knob. When the room is wider than the screen, the camera drifts across it,
 and you can drag to look around. Tapping the room plays a note of the song's scale on the melody sound, higher
-further right and louder further up, landing on the next sixteenth so it stays in time; tapping the cat sends
-it somewhere else.
+further right and louder further up, landing on the next sixteenth so it stays in time; tapping the cat makes it
+pounce.
+
+Two to four instruments stand in the room (a drum kit, a keyboard, a guitar, a bass, and sometimes a kalimba on
+the cabinet), different with every song. Tapping one opens it from the front, big, and you can play it with your
+fingers: the keyboard's keys play the keys sound, the guitar's and the bass's strings play the note at the fret
+you touch (the guitar's body strums the chord that is playing, the bass's body plays its root), the drum kit's
+kick, snare, toms, hi-hat and crash are all live, and the kalimba's tines play the song's scale, lowest in the
+middle and rising outwards as on a real one. Close goes back to the room.
 
 Settings and the current song are kept in the browser under `lofi-lounge.v1`.
 

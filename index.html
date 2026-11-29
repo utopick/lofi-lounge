@@ -13,6 +13,12 @@ html,body{margin:0;height:100%;background:var(--paper);color:var(--ink);font:15p
 body{display:flex;flex-direction:column;height:100dvh;user-select:none;-webkit-user-select:none}
 #view{flex:1;min-height:220px;position:relative;touch-action:none}
 #view canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#player{position:absolute;inset:0;background:rgba(13,10,18,.94);z-index:2}
+#player[hidden]{display:none}
+#playbar{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:6px 10px;z-index:1}
+#playbar b{letter-spacing:.12em;text-transform:uppercase;font-size:13px;color:var(--accent)}
+#playbar button{flex:0 0 auto;min-height:38px}
+#playcv{touch-action:none}
 #panel{padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px;background:var(--paper2);border-top:1px solid var(--rule)}
 .row{display:flex;gap:8px}
 button,select{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--rule);border-radius:10px;min-height:46px;padding:0 10px}
@@ -32,7 +38,9 @@ select{flex:1;min-width:0;font-size:13px}
 </style>
 </head>
 <body>
-<div id="view" title="Tap the room to play along, drag to look around"><canvas id="scene"></canvas></div>
+<div id="view" title="Tap an instrument to play it, tap the room to play along, drag to look around"><canvas id="scene"></canvas>
+  <div id="player" hidden><div id="playbar"><b id="playname"></b><button id="playclose" title="Back to the room">Close</button></div><canvas id="playcv" title="Tap the keys, strings, drums or tines"></canvas></div>
+</div>
 <div id="panel">
   <div class="row">
     <button id="play" title="Start or stop the music">Play</button>
@@ -236,6 +244,27 @@ function kick(vel, t) {
   o.connect(g).connect(A.drums); o.start(t); o.stop(t + 0.55);
   A.duck.gain.setTargetAtTime(0.72, t, 0.008); A.duck.gain.setTargetAtTime(1, t + 0.05, 0.14);
 }
+// A kalimba: a sine tine with its high, quickly fading overtone and a soft click.
+function kalimba(note, vel, t) {
+  const f = mtof(note), a = ctx.createGain(), o = ctx.createOscillator(), o2 = ctx.createOscillator(), g2 = ctx.createGain();
+  o.frequency.value = f; o2.frequency.value = f * 5.6;
+  a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vel * 0.4, t + 0.004); a.gain.setTargetAtTime(0, t + 0.004, 0.45);
+  g2.gain.setValueAtTime(vel * 0.12, t); g2.gain.setTargetAtTime(0, t, 0.04);
+  o.connect(a); o2.connect(g2).connect(a); a.connect(A.lead);
+  for (const x of [o, o2]) { x.start(t); x.stop(t + 2.5); }
+}
+function tom(freq, t) {
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.setValueAtTime(freq * 1.6, t); o.frequency.exponentialRampToValueAtTime(freq, t + 0.08);
+  g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+  o.connect(g).connect(A.drums); o.start(t); o.stop(t + 0.65);
+}
+function crash(t) {
+  const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  s.buffer = noiseBuf; f.type = 'highpass'; f.frequency.value = 5000;
+  g.gain.setValueAtTime(0.35, t); g.gain.setTargetAtTime(0, t, 0.5);
+  s.connect(f).connect(g).connect(A.drums); s.start(t); s.stop(t + 2.2);
+}
 function drop(t) {
   const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
   s.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.value = 1800 + Math.random() * 4000; f.Q.value = 8;
@@ -358,31 +387,38 @@ for (const id of ['keys', 'lead', 'bass']) {
   };
 }
 
-// ---------- the live view: the lounge, put together from the sprites in img/atlas.png ----------
-// Sprite boxes in the atlas, [x, y, w, h]. The room is the window wall, the cabinet and the floor in one piece.
+// ---------- the live view: the lounge, put together from the sprites in img/ ----------
+// Sprite boxes [x, y, w, h] in img/atlas.png. The room is the window wall, the cabinet and the floor in one piece.
 const SPR = {
   room: [22, 16, 1042, 518], skyNight: [1090, 35, 661, 215], skyDusk: [1090, 268, 661, 208],
   lamp: [1148, 520, 116, 128], tv: [1304, 501, 165, 148], pouf: [22, 548, 202, 108], bench: [251, 564, 274, 84],
   rug: [527, 570, 605, 76], turntable: [1510, 567, 222, 78], monstera: [550, 653, 142, 113], snake: [705, 655, 82, 111],
   books: [25, 673, 136, 92], bookStack: [183, 708, 111, 54], picture: [316, 686, 100, 77], robot: [442, 674, 68, 90],
-  succulent: [805, 706, 47, 58], hanging: [873, 664, 120, 125], bunny: [1024, 677, 75, 84], catSleep: [1126, 699, 117, 60],
+  succulent: [805, 706, 47, 58], hanging: [873, 664, 120, 125], bunny: [1024, 677, 75, 84],
   records: [1288, 679, 188, 84], receiver: [1517, 694, 229, 65],
   scrLake: [25, 782, 134, 92], scrGame: [177, 782, 134, 92], scrWeather: [329, 782, 134, 92],
   vinyl0: [499, 805, 68, 66], vinyl1: [574, 805, 68, 66], vinyl2: [649, 806, 67, 65], vinyl3: [723, 805, 67, 66],
-  cat0: [812, 829, 66, 37], cat1: [887, 823, 62, 43], cat2: [966, 806, 60, 61], cat3: [1036, 809, 90, 58], cat4: [1134, 812, 78, 55],
   moka: [1238, 794, 69, 77], pot: [1320, 811, 74, 59], cup: [1418, 831, 51, 38], mug: [1486, 826, 53, 42],
   steam0: [1579, 834, 14, 34], steam1: [1635, 816, 23, 53], steam2: [1693, 791, 38, 78],
 };
+// The instruments on their stands, in img/stands.png, and seen from the front for playing, in img/front.png.
+const STAND = { guitar: [71, 34, 256, 647], keyboard: [385, 284, 387, 397], drums: [805, 194, 655, 500], bass: [1539, 27, 232, 654], kalimba: [1853, 387, 252, 287] };
+const FRONT = { guitar: [16, 148, 726, 281], keyboard: [766, 160, 472, 256], drums: [1283, 24, 476, 445], bass: [26, 526, 958, 314], kalimba: [1082, 504, 293, 347] };
+const INST_NAME = { guitar: 'Guitar', keyboard: 'Keyboard', drums: 'Drums', bass: 'Bass', kalimba: 'Kalimba' };
+// img/cat.png: 6 frames a row, all facing right, in cells of 181 x 130 with the feet on the cell's bottom.
+const CAT = { w: 181, h: 130, sleep: 0, wake: 1, groom: 2, stand: 3, walk: 4, pounce: 5, trot: 6 };
 // Places in the room's own pixels: the glass, the cabinet top, its three open cubbies and the floor line.
 const ROOM = { w: 1042, h: 518, glass: [36, 72, 970, 238], top: 336, floor: 516, cubbies: [[172, 262], [450, 595], [778, 858]], cubbyFloor: 428, cubbyH: 74 };
 
+const img = src => { const i = new Image(); i.src = src; return i; };
+const IMG = { atlas: img('img/atlas.png'), cat: img('img/cat.png'), stands: img('img/stands.png'), front: img('img/front.png') };
+
 const scene = (() => {
   const cv = $('scene'), g = cv.getContext('2d');
-  const atlas = new Image(); atlas.src = 'img/atlas.png';
   let W = 0, H = 0, dpr = 1, s = 1, camX = 0, camManual = -1e9, oy = 0;
   let items = [], rain = [], drops = [], motes = [], ripples = [], sparks = [];
   let kickGlow = 0, chordFlash = 0, beat = 0, label = '', secName = '', lastT = performance.now(), spin = 0;
-  const cat = { x: 0, y: 0, mode: 'sleep', tx: 0, face: 1, until: 0 };
+  const cat = { x: 0, y: 0, ty: 0, home: { x: 0, y: 0 }, floor: 0, face: 1, state: 'sleep', row: 0, seq: [0, 1, 2, 3, 4, 5], i: 0, t: 0, fps: 3, loop: true, then: null, tx: 0, idle: 0 };
 
   function size() {
     dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -391,16 +427,20 @@ const scene = (() => {
     oy = Math.max(0, H / s - ROOM.h);            // extra floor below the room when the view is taller
   }
 
-  // The furniture is laid out from the song's seed, so every new song is a slightly different room.
+  // The furniture and the instruments are laid out from the song's seed, so every new song is a slightly different room.
   function reseed() {
     const r = Music.rng(st.seed * 7 + 3), shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
     items = [];
-    const sc = 0.78;
-    const top = ['turntable', 'tv', 'lamp'].concat(shuffle(['receiver', 'snake', 'succulent', 'robot', 'bunny', 'picture', 'bookStack', 'moka', 'mug', 'records']).slice(0, 4 + Math.floor(r() * 3)));
-    let list = shuffle(top), width = () => list.reduce((a, n) => a + SPR[n][2] * sc, 0);
-    while (width() > ROOM.w - 120) list.splice(list.findIndex(n => !['turntable', 'tv', 'lamp'].includes(n)), 1);
+    const sc = 0.78, must = ['turntable', 'tv', 'lamp'];
+    const box = it => it.stand ? STAND[it.n] : SPR[it.n];
+    let list = shuffle(must.concat(shuffle(['receiver', 'snake', 'succulent', 'robot', 'bunny', 'picture', 'bookStack', 'moka', 'mug', 'records', 'kalimba']).slice(0, 4 + Math.floor(r() * 3))));
+    const wOf = n => n === 'kalimba' ? STAND.kalimba[2] * 0.22 : SPR[n][2] * sc, width = () => list.reduce((a, n) => a + wOf(n), 0);
+    while (width() > ROOM.w - 120) list.splice(list.findIndex(n => !must.includes(n)), 1);
     let gap = (ROOM.w - 40 - width()) / (list.length + 1), x = 20 + gap;
-    for (const n of list) { items.push({ n, x: x + (r() - 0.5) * gap * 0.6, y: ROOM.top, sc }); x += SPR[n][2] * sc + gap; }
+    for (const n of list) {
+      const it = n === 'kalimba' ? { n, stand: 1, inst: 1, x, y: ROOM.top, sc: 0.22 } : { n, x, y: ROOM.top, sc };
+      it.x += (r() - 0.5) * gap * 0.6; items.push(it); x += wOf(n) + gap;
+    }
     // the cubbies get books, records or the receiver, scaled to fit
     const fill = shuffle(['books', 'records', 'bookStack', 'receiver', 'books'].filter(n => !list.includes(n)));
     ROOM.cubbies.forEach(([a, b], i) => {
@@ -408,37 +448,88 @@ const scene = (() => {
       const [, , w, h] = SPR[n], k = Math.min((b - a - 8) / w, ROOM.cubbyH / h, 0.8);
       items.push({ n, x: (a + b) / 2 - w * k / 2, y: ROOM.cubbyFloor, sc: k });
     });
-    // the floor: the rug, then a pouf and a bench on either side, plants in the corners
-    const floor = ROOM.floor + oy * 0.6, left = r() < 0.5;
+    // the floor: the rug, a pouf and a bench on either side, a plant, and the band's instruments against the cabinet
+    const floor = ROOM.floor + oy * 0.6, left = r() < 0.5, bx = left ? ROOM.w - 330 : 120;
     items.push({ n: 'rug', x: ROOM.w / 2 - 605 * 0.7 / 2, y: floor - 2, sc: 0.7, flat: 1 });
     items.push({ n: 'pouf', x: left ? 70 : ROOM.w - 70 - 202 * 0.75, y: floor + 6, sc: 0.75 });
-    items.push({ n: 'bench', x: left ? ROOM.w - 330 : 120, y: floor + 4, sc: 0.8 });
-    const bx = left ? ROOM.w - 330 : 120;
+    items.push({ n: 'bench', x: bx, y: floor + 4, sc: 0.8 });
     items.push({ n: r() < 0.5 ? 'pot' : 'moka', x: bx + 40, y: floor + 4 - 84 * 0.8 + 6, sc: 0.75, steam: 1 });
     items.push({ n: 'cup', x: bx + 140, y: floor + 4 - 84 * 0.8 + 6, sc: 0.75, steam: 1 });
     if (r() < 0.8) items.push({ n: 'monstera', x: left ? ROOM.w - 140 : 10, y: floor + 8, sc: 0.95 });
     if (r() < 0.6) items.push({ n: 'hanging', x: [150, 360, 630, 840][Math.floor(r() * 4)], y: 24 + 125 * 0.8, sc: 0.8 });
-    items.sort((a, b) => (a.flat ? -1 : 0) - (b.flat ? -1 : 0) || a.y - b.y);
-    for (const it of items) if (it.n === 'mug' || it.n === 'moka') it.steam = 1;
-    cat.x = left ? 120 : ROOM.w - 200; cat.y = floor + 2; cat.tx = cat.x; cat.mode = 'sleep';
+    const band = shuffle(['drums', 'keyboard', 'guitar', 'bass']).slice(0, 2 + Math.floor(r() * 2));
+    const slots = shuffle([60, 250, 430, 610, 790]);
+    band.forEach((n, i) => items.push({ n, stand: 1, inst: 1, x: slots[i], y: floor - 12, sc: n === 'drums' ? 0.27 : 0.26 }));
+    items.sort((a, b) => (b.flat || 0) - (a.flat || 0) || a.y - b.y);
+    for (const it of items) { if (it.n === 'mug' || it.n === 'moka') it.steam = 1; const [, , w, h] = box(it); it.w = w * it.sc; it.h = h * it.sc; }
+    // the cat's home is the top of the pouf
+    const pouf = items.find(it => it.n === 'pouf');
+    cat.home = { x: pouf.x + pouf.w / 2, y: pouf.y - pouf.h * 0.58 }; cat.floor = floor + 2;
+    Object.assign(cat, { x: cat.home.x, y: cat.home.y, tx: cat.home.x, ty: cat.home.y }); setCat(clock.on ? 'sit' : 'sleep');
   }
 
-  function spr(n, x, yBottom, sc = 1, flip = false) {
-    const [sx, sy, w, h] = SPR[n];
-    if (!flip) return g.drawImage(atlas, sx, sy, w, h, x, yBottom - h * sc, w * sc, h * sc);
-    g.save(); g.translate(x + w * sc, yBottom - h * sc); g.scale(-1, 1); g.drawImage(atlas, sx, sy, w, h, 0, 0, w * sc, h * sc); g.restore();
+  // ---- the cat: one animation at a time; a one-shot animation hands over to the next state when it ends
+  function anim(row, seq, fps, loop, then) { Object.assign(cat, { row, seq, fps, loop, then, i: 0, t: 0 }); }
+  const fwd = [0, 1, 2, 3, 4, 5], back = [5, 4, 3, 2, 1, 0];
+  function setCat(state) {
+    cat.state = state;
+    if (state === 'sleep') anim(CAT.sleep, fwd, 2.5, true);
+    if (state === 'wake') anim(CAT.wake, fwd, 6, false, 'sit');
+    if (state === 'lie') anim(CAT.wake, back, 6, false, 'sleep');
+    if (state === 'sit') { anim(CAT.groom, [0], 1, true); cat.idle = 2 + Math.random() * 5; }
+    if (state === 'groom') anim(CAT.groom, [0, 1, 2, 3, 4, 3, 4, 5, 0], 5, false, 'sit');
+    if (state === 'getup') anim(CAT.stand, fwd, 7, false, 'walk');
+    if (state === 'walk') anim(st.v.busy > 0.7 ? CAT.trot : CAT.walk, fwd, 0, true);
+    if (state === 'sitdown') anim(CAT.stand, back, 7, false, 'sit');
+    if (state === 'pounce') anim(CAT.pounce, fwd, 9, false, 'walk');
   }
+  function catGo(tx, ty = cat.floor) { cat.tx = clamp(tx, 40, ROOM.w - 60); cat.ty = ty; setCat(['walk', 'pounce'].includes(cat.state) ? cat.state : cat.state === 'sleep' ? 'wake' : 'getup'); }
+  function stepCat(dt) {
+    const playing = clock.on;
+    const home = Math.abs(cat.x - cat.home.x) < 2 && Math.abs(cat.y - cat.home.y) < 2;
+    if (!playing && ['sit', 'groom'].includes(cat.state)) home ? setCat('lie') : catGo(cat.home.x, cat.home.y);
+    if (!playing && ['walk', 'pounce'].includes(cat.state)) { cat.tx = cat.home.x; cat.ty = cat.home.y; } // music off: back to the pouf
+    if (playing && cat.state === 'sleep') setCat('wake');
+    if (cat.state === 'sit' && (cat.idle -= dt) < 0) setCat(Math.random() < 0.6 ? 'groom' : 'sit');
+    const moving = cat.state === 'walk' || cat.state === 'pounce';
+    if (moving) {
+      const d = cat.tx - cat.x, dy = cat.ty - cat.y, speed = cat.state === 'pounce' ? 150 : cat.row === CAT.trot ? 75 : 45;
+      if (Math.abs(d) > 1) cat.face = d < 0 ? -1 : 1;
+      cat.x += Math.sign(d) * Math.min(Math.abs(d), dt * speed);
+      // it jumps off the pouf straight away, and back onto it when it gets close
+      if (cat.state === 'walk' && Math.abs(dy) > 3 && (dy > 0 || Math.abs(d) < 70)) setCat('pounce');
+      if (cat.state === 'pounce') cat.y += clamp(dy, -dt * 170, dt * 170);
+      if (Math.abs(d) < 1 && Math.abs(dy) < 1 && cat.state === 'walk') {
+        setCat(playing ? 'sitdown' : 'lie');
+      }
+    }
+    // the walk keeps time: one frame per eighth note
+    const fps = cat.state === 'walk' ? st.v.tempo / 60 * 2 * (cat.row === CAT.trot ? 1.5 : 1) : cat.fps;
+    cat.t += dt * fps;
+    if (cat.t >= cat.seq.length) {
+      if (cat.loop) cat.t %= cat.seq.length;
+      else if (cat.then) return setCat(cat.then);
+    }
+  }
+  function drawCat() {
+    const f = cat.seq[Math.min(cat.seq.length - 1, Math.floor(cat.t))], k = 0.5, w = CAT.w * k, h = CAT.h * k;
+    g.save(); g.translate(cat.x, cat.y);
+    if (cat.face < 0) g.scale(-1, 1);
+    g.drawImage(IMG.cat, f * CAT.w, cat.row * CAT.h, CAT.w, CAT.h, -w / 2, -h, w, h);
+    g.restore();
+    cat.w = w; cat.h = h;
+  }
+
+  function spr(n, x, yBottom, sc = 1) { const [sx, sy, w, h] = SPR[n]; g.drawImage(IMG.atlas, sx, sy, w, h, x, yBottom - h * sc, w * sc, h * sc); }
   const find = n => items.find(it => it.n === n);
 
   function onEvent(e) {
     if (e.bar) {
       label = e.bar.chord.label; secName = e.bar.section.name; chordFlash = 1;
       for (let i = 0; i < 6; i++) sparks.push({ x: ROOM.glass[0] + Math.random() * ROOM.glass[2], y: ROOM.glass[1] + ROOM.glass[3] * (0.45 + Math.random() * 0.5), a: 1 });
-      // the cat: asleep in quiet parts, sitting up with the band, and off for a walk now and then when it gets busy
+      // with the band playing, the cat gets up for a walk now and then, more often when it's busy
       const band = secName === 'A' || secName === 'B';
-      if (!band) { if (cat.mode !== 'walk') cat.mode = 'lie'; }
-      else if (cat.mode !== 'walk' && Math.random() < 0.15 + st.v.busy * 0.3) { cat.mode = 'walk'; cat.tx = 60 + Math.random() * (ROOM.w - 200); }
-      else if (cat.mode !== 'walk') cat.mode = 'sit';
+      if (band && (cat.state === 'sit' || cat.state === 'groom') && Math.random() < 0.12 + st.v.busy * 0.3) catGo(60 + Math.random() * (ROOM.w - 160));
     } else if (e.step !== undefined) beat = e.step;
     else if (e.ev) {
       const p = e.ev.part;
@@ -446,7 +537,7 @@ const scene = (() => {
       if (p === 'snare') chordFlash = Math.max(chordFlash, 0.25);
       if (p === 'lead' || p === 'tap') {
         const tt = find('turntable'), fx = clamp((e.ev.note - 58) / 36, 0, 1);
-        const x0 = tt ? tt.x + SPR.turntable[2] * tt.sc / 2 : ROOM.w / 2;
+        const x0 = tt ? tt.x + tt.w / 2 : ROOM.w / 2;
         motes.push({ x: x0 + (fx - 0.5) * 120, y: ROOM.top - 50, vy: -25 - e.ev.vel * 30, a: 1, r: 3 + e.ev.vel * 4, hue: 30 + fx * 180 });
       }
     }
@@ -462,9 +553,9 @@ const scene = (() => {
     camX = clamp(camX, 0, maxCam);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = '#120c18'; g.fillRect(0, 0, W, H);
+    if (!Object.values(IMG).every(i => i.complete)) { requestAnimationFrame(frame); return; }
     g.imageSmoothingEnabled = false;
     g.setTransform(dpr * s, 0, 0, dpr * s, -camX * s * dpr, dpr * (H - (ROOM.h + oy) * s) + Math.sin(now / 900) * wob * 3 * dpr);
-    if (!atlas.complete) { requestAnimationFrame(frame); return; }
 
     // through the glass: the night sky and the dusk sky, mixed by mood, with a little parallax
     const [gx, gy, gw, gh] = ROOM.glass;
@@ -487,25 +578,27 @@ const scene = (() => {
     for (const d of drops) { g.beginPath(); g.arc(d.x, d.y, d.r, 0, 7); g.fill(); }
     g.restore();
 
-    // the room and its furniture, with the bits that move drawn over them
+    // the room and its furniture, with the bits that move drawn over them; the cat goes in by depth
     spr('room', 0, ROOM.h);
     if (oy > 0) { g.fillStyle = '#2a1426'; g.fillRect(0, ROOM.h - 2, ROOM.w, oy + 4); }
+    stepCat(dt);
+    let catDrawn = false;
     for (const it of items) {
-      spr(it.n, it.x, it.y, it.sc);
-      const sc = it.sc, [, , w, h] = SPR[it.n], x0 = it.x, y0 = it.y - h * sc;
+      if (!catDrawn && !it.flat && it.y > cat.y + (cat.y < cat.floor - 4 ? 120 : 0)) { drawCat(); catDrawn = true; }
+      const sc = it.sc, x0 = it.x, y0 = it.y - it.h;
+      if (it.stand) { const [sx, sy, w, h] = STAND[it.n]; g.drawImage(IMG.stands, sx, sy, w, h, x0, y0, it.w, it.h); continue; }
+      spr(it.n, it.x, it.y, sc);
       if (it.n === 'turntable') {
         // the record: four turning frames, squashed onto the platter, the arm drawn back over it
         if (playing) spin += dt * (v.tempo / 75) * 6;
-        const f = 'vinyl' + (Math.floor(spin) % 4);
-        const [vx, vy, vw, vh] = SPR[f];
-        g.drawImage(atlas, vx, vy, vw, vh, x0 + 26 * sc, y0 + 9 * sc, 142 * sc, 36 * sc);
-        const [tx, ty] = SPR.turntable; g.drawImage(atlas, tx + 150, ty, 72, 36, x0 + 150 * sc, y0, 72 * sc, 36 * sc);
+        const [vx, vy, vw, vh] = SPR['vinyl' + (Math.floor(spin) % 4)];
+        g.drawImage(IMG.atlas, vx, vy, vw, vh, x0 + 26 * sc, y0 + 9 * sc, 142 * sc, 36 * sc);
+        const [tx, ty] = SPR.turntable; g.drawImage(IMG.atlas, tx + 150, ty, 72, 36, x0 + 150 * sc, y0, 72 * sc, 36 * sc);
       }
       if (it.n === 'tv' && playing) {
-        const scr = v.rain > 0.65 ? 'scrWeather' : v.busy > 0.6 ? 'scrGame' : 'scrLake';
-        const [qx, qy, qw, qh] = SPR[scr];
+        const [qx, qy, qw, qh] = SPR[v.rain > 0.65 ? 'scrWeather' : v.busy > 0.6 ? 'scrGame' : 'scrLake'];
         g.globalAlpha = 0.85 + Math.random() * 0.1;
-        g.drawImage(atlas, qx, qy, qw, qh, x0 + 18 * sc, y0 + 17 * sc, 130 * sc, 92 * sc); g.globalAlpha = 1;
+        g.drawImage(IMG.atlas, qx, qy, qw, qh, x0 + 18 * sc, y0 + 17 * sc, 130 * sc, 92 * sc); g.globalAlpha = 1;
       }
       if (it.n === 'receiver' && playing && A.analyser) {
         const fd = new Uint8Array(A.analyser.frequencyBinCount); A.analyser.getByteFrequencyData(fd);
@@ -524,22 +617,10 @@ const scene = (() => {
       }
       if (it.steam && warm > 0.15) {
         const f = 'steam' + (Math.floor(now / 420) % 3);
-        g.globalAlpha = 0.25 + warm * 0.3; spr(f, x0 + w * sc / 2 - SPR[f][2] * 0.3, y0 + 2, 0.6); g.globalAlpha = 1;
+        g.globalAlpha = 0.25 + warm * 0.3; spr(f, x0 + it.w / 2 - SPR[f][2] * 0.3, y0 + 2, 0.6); g.globalAlpha = 1;
       }
     }
-
-    // the cat
-    if (!playing) cat.mode = 'sleep';
-    if (cat.mode === 'walk') {
-      const d = cat.tx - cat.x; cat.face = d < 0 ? -1 : 1;
-      cat.x += Math.sign(d) * Math.min(Math.abs(d), dt * 45);
-      if (Math.abs(d) < 1) cat.mode = 'sit';
-    }
-    const cf = cat.mode === 'sleep' ? 'catSleep' : cat.mode === 'lie' ? (Math.floor(now / 4000) % 2 ? 'cat0' : 'cat1')
-      : cat.mode === 'sit' ? 'cat2' : (beat >> 1) % 2 ? 'cat3' : 'cat4';
-    const cs = cf === 'catSleep' ? 0.55 : 0.9, bob = cat.mode === 'sit' && beat % 4 === 0 ? 1 : 0;
-    spr(cf, cat.x, cat.y + bob, cs, cat.face < 0);
-    cat.w = SPR[cf][2] * cs; cat.h = SPR[cf][3] * cs;
+    if (!catDrawn) drawCat();
 
     // notes rising, tap ripples, and the tape's scan lines and amber wash
     for (const m of motes) { m.y += m.vy * dt; m.x += Math.sin(m.y / 18) * 0.5; m.a -= dt * 0.35; }
@@ -552,12 +633,13 @@ const scene = (() => {
     if (wob > 0.05) { g.fillStyle = 'rgba(0,0,0,' + wob * 0.12 + ')'; for (let y = (now / 40) % 4; y < H; y += 4) g.fillRect(0, y, W, 1); }
     g.fillStyle = 'rgba(255,150,60,' + warm * 0.07 + ')'; g.fillRect(0, 0, W, H);
     g.font = '600 12px ui-monospace,Menlo,monospace'; g.fillStyle = 'rgba(232,236,241,.85)';
-    g.fillText(playing ? label + '   ' + Math.round(v.tempo) + ' BPM   ' + (secName === 'A' || secName === 'B' ? 'part ' + secName : secName) : 'tap Play, then tap the room to play along', 12, 22);
+    g.fillText(playing ? label + '   ' + Math.round(v.tempo) + ' BPM   ' + (secName === 'A' || secName === 'B' ? 'part ' + secName : secName) : 'tap Play, then tap an instrument to play it', 12, 22);
     kickGlow *= Math.pow(0.02, dt); chordFlash *= Math.pow(0.1, dt);
     requestAnimationFrame(frame);
   }
 
-  // Drag sideways to look around the room; a tap plays a note of the scale (further right is higher) or wakes the cat.
+  // Drag sideways to look around. A tap on an instrument opens it to play, a tap on the cat sends it off,
+  // and a tap anywhere else plays a note of the scale (further right is higher).
   let down = null;
   cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); down = { x: e.clientX, y: e.clientY, cam: camX, moved: false }; });
   cv.addEventListener('pointermove', e => {
@@ -571,10 +653,13 @@ const scene = (() => {
     const rect = cv.getBoundingClientRect(), fx = (e.clientX - rect.left) / rect.width, fy = (e.clientY - rect.top) / rect.height;
     const wx = camX + (e.clientX - rect.left) / s, wy = (e.clientY - rect.top - (H - (ROOM.h + oy) * s)) / s;
     ripples.push({ x: wx, y: wy, r: 4, a: 1 });
-    if (wx > cat.x && wx < cat.x + cat.w && wy > cat.y - cat.h && wy < cat.y + 4 && clock.on) {
-      cat.mode = 'walk'; cat.tx = clamp(cat.x + (Math.random() < 0.5 ? -1 : 1) * (150 + Math.random() * 250), 40, ROOM.w - 140);
-      return toast('The cat moves over');
+    if (Math.abs(wx - cat.x) < cat.w / 2 && wy > cat.y - cat.h && wy < cat.y + 4) {
+      const tx = cat.x + (Math.random() < 0.5 ? -1 : 1) * (150 + Math.random() * 250);
+      if (['sit', 'groom', 'walk'].includes(cat.state)) { cat.tx = clamp(tx, 40, ROOM.w - 60); cat.ty = cat.floor; setCat('pounce'); } else catGo(tx);
+      return toast(cat.state === 'wake' ? 'The cat wakes up' : 'The cat pounces');
     }
+    const hit = items.filter(it => it.inst && wx > it.x && wx < it.x + it.w && wy > it.y - it.h && wy < it.y).pop();
+    if (hit) return player.open(hit.n);
     if (!ctx) initAudio();
     await ctx.resume();
     if (st.lead !== 'rhodes') try { await loadSet(st.lead); } catch (err) { return; }
@@ -586,10 +671,129 @@ const scene = (() => {
   });
   addEventListener('resize', () => { size(); reseed(); });
   size(); reseed(); requestAnimationFrame(frame);
-  return { reseed };
+  return { reseed, onEvent, get items() { return items; }, get cat() { return cat; } };
 })();
 
-window.lofi = { st, clock, sets, get ctx() { return ctx; }, get song() { return song; } }; // for the tests
+// ---------- playing an instrument: its front view, big, with every key, string, fret, drum and tine live ----------
+// Hit areas are in img/front.png's pixels, measured from the drawing.
+const player = (() => {
+  const box = $('player'), cv = $('playcv'), g = cv.getContext('2d');
+  let name = null, k = 1, ox = 0, oy = 0, glows = [];
+  const WHITE = [0, 2, 4, 5, 7, 9, 11];
+  const GUITAR = { nut: 168, len: 473, frets: 21, y0: 258, dy: 8, open: [40, 45, 50, 55, 59, 64], neck: [168, 500, 248, 306], body: 500 };
+  const BASS = { nut: 213, len: 696, frets: 20, y0: 655, dy: 14.3, open: [28, 33, 38, 43], neck: [213, 690, 645, 708], body: 690 };
+  const DRUMS = [ // [part, cx, cy, rx, ry], checked in order so the cymbals win over what is under them
+    ['crash', 1650, 80, 95, 50], ['hat', 1350, 140, 60, 30], ['tom1', 1488, 150, 60, 50], ['kick', 1505, 370, 90, 95],
+    ['snare', 1352, 275, 65, 60], ['tom2', 1678, 295, 75, 90]];
+  function fretX(b, n) { return b.nut + b.len * (1 - Math.pow(2, -n / 12)); }
+
+  async function open(n) {
+    name = n; box.hidden = false; $('playname').textContent = INST_NAME[n];
+    if (!ctx) initAudio();
+    await ctx.resume();
+    const sets = { guitar: ['nylon'], bass: [st.bass], drums: ['snare', 'hat', 'openhat'], keyboard: st.keys === 'rhodes' ? [] : [st.keys], kalimba: [] }[n];
+    try { await Promise.all(sets.map(loadSet)); } catch (e) { toast('That sound could not load'); }
+    layout(); toast(INST_NAME[n] + ': tap to play' + (n === 'guitar' ? ', the body strums the chord' : n === 'bass' ? ', the body plays the root' : ''));
+    requestAnimationFrame(draw);
+  }
+  function close() { name = null; box.hidden = true; }
+  $('playclose').onclick = close;
+
+  function layout() {
+    const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+    cv.width = r.width * dpr; cv.height = r.height * dpr;
+    const [, , w, h] = FRONT[name];
+    k = Math.min(r.width * 0.94 / w, (r.height - 56) * 0.92 / h);
+    ox = (r.width - w * k) / 2; oy = 44 + (r.height - 44 - h * k) / 2;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function draw(now) {
+    if (!name) return;
+    const r = cv.getBoundingClientRect(), [sx, sy, w, h] = FRONT[name];
+    g.clearRect(0, 0, r.width, r.height);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(IMG.front, sx, sy, w, h, ox, oy, w * k, h * k);
+    for (const gl of glows) {
+      g.fillStyle = 'rgba(255,214,140,' + gl.a * 0.55 + ')';
+      g.beginPath(); g.ellipse(ox + (gl.x - sx) * k, oy + (gl.y - sy) * k, gl.rx * k, gl.ry * k, 0, 0, 7); g.fill();
+      gl.a -= 0.04;
+    }
+    glows = glows.filter(gl => gl.a > 0);
+    requestAnimationFrame(draw);
+  }
+
+  function hitTest(px, py) {
+    const [sx, sy] = FRONT[name], x = (px - ox) / k + sx, y = (py - oy) / k + sy;
+    if (name === 'keyboard') {
+      if (x < 789 || x > 1215 || y < 278 || y > 392) return null;
+      const wi = Math.floor((x - 789) / 25.06);
+      if (y < 345) { // the black keys sit on the white keys' edges
+        const edge = Math.round((x - 789) / 25.06), pc = WHITE[(edge - 1 + 70) % 7];
+        if (Math.abs((x - 789) - edge * 25.06) < 7 && edge > 0 && ![4, 11].includes(pc)) {
+          return { note: 48 + Math.floor((edge - 1) / 7) * 12 + pc + 1, x: 789 + edge * 25.06, y: 312, rx: 7, ry: 32 };
+        }
+      }
+      return { note: 48 + Math.floor(wi / 7) * 12 + WHITE[wi % 7], x: 789 + (wi + 0.5) * 25.06, y: 370, rx: 11, ry: 20 };
+    }
+    if (name === 'guitar' || name === 'bass') {
+      const b = name === 'guitar' ? GUITAR : BASS, [x0, x1, y0, y1] = b.neck;
+      if (x >= b.body) return { strum: true, x, y, rx: 40, ry: 30 };
+      if (x < x0 - 30 || y < y0 - 10 || y > y1 + 10) return null;
+      const si = clamp(Math.round((y - b.y0) / b.dy), 0, b.open.length - 1);
+      let f = 0; while (f < b.frets && fretX(b, f + 1) < x) f++;
+      if (x < x0) f = 0;
+      return { note: b.open[si] + f, x: x < x0 ? x0 : (fretX(b, f) + fretX(b, f + 1)) / 2, y: b.y0 + si * b.dy, rx: 10, ry: 4 };
+    }
+    if (name === 'drums') {
+      for (const [part, cx, cy, rx, ry] of DRUMS) if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1) return { part, x: cx, y: cy, rx, ry };
+      return null;
+    }
+    if (name === 'kalimba') {
+      if (x < 1104 || x > 1354 || y < 520 || y > 725) return null;
+      const ti = clamp(Math.floor((x - 1112) / 15.6), 0, 14), fromCenter = Math.abs(ti - 7);
+      const deg = fromCenter * 2 - (ti < 7 ? 1 : 0); // like a real kalimba: lowest in the middle, rising outwards in turn
+      return { note: Music.leadNote(song, Math.max(0, deg)) - 12, x: 1112 + (ti + 0.5) * 15.6, y: 620, rx: 7, ry: 80 };
+    }
+  }
+
+  function sound(h) {
+    const t = ctx.currentTime + 0.005, vel = 0.75;
+    if (h.part) {
+      if (h.part === 'kick') kick(1, t);
+      else if (h.part === 'snare') sample('snare', 0, 0.8, t, 0.3, A.drums, 0.06);
+      else if (h.part === 'hat') sample('hat', 0, 0.6, t, 0.1, A.drums, 0.04);
+      else if (h.part === 'crash') crash(t);
+      else tom(h.part === 'tom1' ? 150 : 100, t);
+      return scene.onEvent({ ev: { part: h.part === 'kick' ? 'kick' : 'snare', vel: 1 } });
+    }
+    if (h.strum) {
+      const ch = Music.chordAt(song, clock.n), notes = Music.voice(ch, null);
+      const low = name === 'bass' ? [28 + ((ch.root - 28) % 12 + 12) % 12] : notes.map(n => n - 12).concat([notes[0]]);
+      low.forEach((n, i) => play1(n, vel * 0.8, t + i * 0.018));
+      return;
+    }
+    play1(h.note, vel, t);
+  }
+  function play1(note, vel, t) {
+    const dur = name === 'bass' ? 0.8 : 1.4;
+    if (name === 'keyboard') st.keys === 'rhodes' ? rhodes(note, vel, t, dur, A.keys) : sample(st.keys, note, vel, t, dur, A.keys, 0.4);
+    if (name === 'guitar') sample('nylon', note, vel, t, dur, A.lead, 0.4);
+    if (name === 'bass') sample(st.bass, note, vel, t, dur, A.bass, 0.1);
+    if (name === 'kalimba') kalimba(note, vel, t);
+    scene.onEvent({ ev: { part: 'tap', note, vel } });
+  }
+  cv.addEventListener('pointerdown', e => {
+    if (!name || !ctx) return;
+    const r = cv.getBoundingClientRect(), h = hitTest(e.clientX - r.left, e.clientY - r.top);
+    if (!h) return;
+    glows.push({ x: h.x, y: h.y, rx: h.rx, ry: h.ry, a: 1 });
+    sound(h);
+  });
+  addEventListener('resize', () => { if (name) layout(); });
+  return { open, close, get name() { return name; }, hitTest: (x, y) => hitTest(x, y) };
+})();
+
+window.lofi = { st, clock, sets, scene, player, get ctx() { return ctx; }, get song() { return song; } }; // for the tests
 </script>
 </body>
 </html>

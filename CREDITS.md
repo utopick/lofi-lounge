@@ -17,5 +17,8 @@ Classical Guitar).
 The room's pixel art in `img/atlas.png` was supplied by the project's owner (the original is
 `resources/Atlas de sprites del apartamento nocturno.png`; the copy has hard alpha edges, which removes the
 soft red halos).
+The cat (`img/cat.png`, from `resources/animated/`) and the instruments on stands (`img/stands.png`) and seen
+from the front (`img/front.png`, from `resources/instruments/`) were supplied the same way. The cat's frames were
+cut out of their sheet, cleaned of red specks and lined up on a grid of 181 by 130 pixel cells.
 
-The Rhodes, the kick, the rain, the crackle, the reverb and the tape effects are this project's own code.
+The Rhodes, the kick, the kalimba, the toms, the crash, the rain, the crackle, the reverb and the tape effects are this project's own code.
