@@ -44,11 +44,17 @@ try:
           return [...new Set(out)];""")
         notes = [h for h in hits if isinstance(h, (int, float))]
         print(inst, len(hits), 'targets', (min(notes), max(notes)) if notes else hits)
-        want = {'keyboard': 29, 'guitar': 30, 'bass': 20, 'drums': 6, 'kalimba': 15}[inst]
+        want = {'keyboard': 25, 'guitar': 30, 'bass': 20, 'drums': 6, 'kalimba': 15}[inst]
         assert len(hits) >= want, (inst, hits)
         assert all(21 <= n <= 108 for n in notes), (inst, notes)
         if len(sys.argv) > 2: d.save_screenshot(sys.argv[2] + '_' + inst + '.png')
     d.execute_script('lofi.player.close()')
+    # the girl moves through her four poses, and the room always has the kalimba, the keyboard and the bass
+    poses = [d.execute_script('lofi.scene.nextPose(); return lofi.scene.girl.pose') for _ in range(4)]
+    assert sorted(poses) == ['floor', 'pouf', 'read', 'tv'], poses
+    inst = d.execute_script('return lofi.scene.items.filter(i => i.inst).map(i => i.n)')
+    assert {'kalimba', 'keyboard', 'bass'} <= set(inst), inst
+    assert len(inst) == len(set(inst)), inst
     opened = d.execute_script('return Object.keys(lofi.sets)')
     assert {'guitar', 'tom', 'crash'} <= set(opened), opened
     if len(sys.argv) > 1: d.save_screenshot(sys.argv[1])

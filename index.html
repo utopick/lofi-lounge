@@ -391,21 +391,36 @@ const SPR = {
 };
 // The instruments on their stands, in img/stands.png, and seen from the front for playing, in img/front.png.
 const STAND = { guitar: [71, 34, 256, 647], keyboard: [385, 284, 387, 397], drums: [805, 194, 655, 500], bass: [1539, 27, 232, 654], kalimba: [1853, 387, 252, 287] };
-const FRONT = { guitar: [16, 148, 726, 281], keyboard: [766, 160, 472, 256], drums: [1283, 24, 476, 445], bass: [26, 526, 958, 314], kalimba: [1082, 504, 293, 347] };
+const FRONT = { guitar: [16, 148, 727, 279], keyboard: [766, 170, 471, 237], drums: [1284, 32, 476, 435], bass: [27, 527, 957, 313], kalimba: [1083, 503, 291, 346] };
 const INST_NAME = { guitar: 'Guitar', keyboard: 'Keyboard', drums: 'Drums', bass: 'Bass', kalimba: 'Kalimba' };
+// img/girl.png: her four poses, a row of 6 frames each (the same pose, blinking and glancing): [row y, frame w, frame h].
+const GIRL = { pouf: [0, 276, 470], tv: [470, 322, 462], floor: [932, 441, 454], read: [1386, 484, 256] };
+const POSES = ['pouf', 'tv', 'floor', 'read'];
 // img/cat.png: 6 frames a row, all facing right, in cells of 181 x 130 with the feet on the cell's bottom.
 const CAT = { w: 181, h: 130, sleep: 0, wake: 1, groom: 2, stand: 3, walk: 4, pounce: 5, trot: 6 };
 // Places in the room's own pixels: the glass, the cabinet top, its three open cubbies and the floor line.
 const ROOM = { w: 1042, h: 518, glass: [36, 72, 970, 238], top: 336, floor: 516, cubbies: [[172, 262], [450, 595], [778, 858]], cubbyFloor: 428, cubbyH: 74 };
 
 const img = src => { const i = new Image(); i.src = src; return i; };
-const IMG = { atlas: img('img/atlas.png'), cat: img('img/cat.png'), stands: img('img/stands.png'), front: img('img/front.png') };
+const IMG = { atlas: img('img/atlas.png'), cat: img('img/cat.png'), stands: img('img/stands.png'), front: img('img/front.png'), girl: img('img/girl.png') };
 
 const scene = (() => {
   const cv = $('scene'), g = cv.getContext('2d');
   let W = 0, H = 0, dpr = 1, s = 1, camX = 0, camManual = -1e9, oy = 0;
   let items = [], rain = [], drops = [], motes = [], ripples = [], sparks = [];
   let kickGlow = 0, chordFlash = 0, beat = 0, label = '', secName = '', lastT = performance.now(), spin = 0;
+  // The girl changes pose every minute (fading from one to the next) and blinks and glances while she stays.
+  const girl = { pose: 'pouf', last: null, since: performance.now(), fade: 1, spots: {} };
+  function nextPose(now) {
+    girl.last = girl.pose; girl.pose = POSES[(POSES.indexOf(girl.pose) + 1) % POSES.length]; girl.since = now; girl.fade = 0;
+    const home = girl.pose === 'pouf' ? cat.rug : cat.pouf;
+    if (home !== cat.home) { cat.home = home; if (!clock.on) catGo(home.x, home.y); }
+  }
+  function drawGirl(pose, alpha, now) {
+    const [y, w, h] = GIRL[pose], sp = girl.spots[pose], k = 0.26;
+    const f = [0, 0, 1, 0, 5, 0, 2, 0, 3, 0, 4, 0][Math.floor(now / 1700) % 12]; // mostly still, now and then a blink or a glance
+    g.globalAlpha = alpha; g.drawImage(IMG.girl, f * w, y, w, h, sp.x - w * k / 2, sp.y - h * k, w * k, h * k); g.globalAlpha = 1;
+  }
   const cat = { x: 0, y: 0, ty: 0, home: { x: 0, y: 0 }, floor: 0, face: 1, state: 'sleep', row: 0, seq: [0, 1, 2, 3, 4, 5], i: 0, t: 0, fps: 3, loop: true, then: null, tx: 0, idle: 0 };
 
   function size() {
@@ -419,9 +434,9 @@ const scene = (() => {
   function reseed() {
     const r = Music.rng(st.seed * 7 + 3), shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
     items = [];
-    const sc = 0.78, must = ['turntable', 'tv', 'lamp'];
+    const sc = 0.78, must = ['turntable', 'tv', 'lamp', 'kalimba'];
     const box = it => it.stand ? STAND[it.n] : SPR[it.n];
-    let list = shuffle(must.concat(shuffle(['receiver', 'snake', 'succulent', 'robot', 'bunny', 'picture', 'bookStack', 'moka', 'mug', 'records', 'kalimba']).slice(0, 4 + Math.floor(r() * 3))));
+    let list = shuffle(must.concat(shuffle(['receiver', 'snake', 'succulent', 'robot', 'bunny', 'picture', 'bookStack', 'moka', 'mug', 'records']).slice(0, 3 + Math.floor(r() * 3))));
     const wOf = n => n === 'kalimba' ? STAND.kalimba[2] * 0.22 : SPR[n][2] * sc, width = () => list.reduce((a, n) => a + wOf(n), 0);
     while (width() > ROOM.w - 120) list.splice(list.findIndex(n => !must.includes(n)), 1);
     let gap = (ROOM.w - 40 - width()) / (list.length + 1), x = 20 + gap;
@@ -445,14 +460,22 @@ const scene = (() => {
     items.push({ n: 'cup', x: bx + 140, y: floor + 4 - 84 * 0.8 + 6, sc: 0.75, steam: 1 });
     if (r() < 0.8) items.push({ n: 'monstera', x: left ? ROOM.w - 140 : 10, y: floor + 8, sc: 0.95 });
     if (r() < 0.6) items.push({ n: 'hanging', x: [150, 360, 630, 840][Math.floor(r() * 4)], y: 24 + 125 * 0.8, sc: 0.8 });
-    const band = shuffle(['drums', 'keyboard', 'guitar', 'bass']).slice(0, 2 + Math.floor(r() * 2));
+    const band = ['keyboard', 'bass'].concat(shuffle(['drums', 'guitar']).slice(0, Math.floor(r() * 3)));
     const slots = shuffle([60, 250, 430, 610, 790]);
     band.forEach((n, i) => items.push({ n, stand: 1, inst: 1, x: slots[i], y: floor - 12, sc: n === 'drums' ? 0.27 : 0.26 }));
     items.sort((a, b) => (b.flat || 0) - (a.flat || 0) || a.y - b.y);
     for (const it of items) { if (it.n === 'mug' || it.n === 'moka') it.steam = 1; const [, , w, h] = box(it); it.w = w * it.sc; it.h = h * it.sc; }
-    // the cat's home is the top of the pouf
-    const pouf = items.find(it => it.n === 'pouf');
-    cat.home = { x: pouf.x + pouf.w / 2, y: pouf.y - pouf.h * 0.58 }; cat.floor = floor + 2;
+    // where the girl goes in each pose: on the pouf, on the floor in front of the TV, and on the rug
+    const pouf = items.find(it => it.n === 'pouf'), tv = items.find(it => it.n === 'tv'), rug = items.find(it => it.n === 'rug');
+    girl.spots = {
+      pouf: { x: pouf.x + pouf.w / 2, y: pouf.y + 18 }, tv: { x: tv.x + tv.w / 2, y: floor + 8 },
+      floor: { x: rug.x + rug.w * (left ? 0.62 : 0.38), y: floor + 10 }, read: { x: rug.x + rug.w * 0.5, y: floor + 14 },
+    };
+    // the cat's home is the top of the pouf, or the end of the rug while she sits there
+    cat.floor = floor + 2;
+    cat.pouf = { x: pouf.x + pouf.w / 2, y: pouf.y - pouf.h * 0.58 };
+    cat.rug = { x: rug.x + (left ? rug.w - 40 : 40), y: floor + 2 };
+    cat.home = girl.pose === 'pouf' ? cat.rug : cat.pouf;
     Object.assign(cat, { x: cat.home.x, y: cat.home.y, tx: cat.home.x, ty: cat.home.y }); setCat(clock.on ? 'sit' : 'sleep');
   }
 
@@ -570,8 +593,16 @@ const scene = (() => {
     spr('room', 0, ROOM.h);
     if (oy > 0) { g.fillStyle = '#2a1426'; g.fillRect(0, ROOM.h - 2, ROOM.w, oy + 4); }
     stepCat(dt);
-    let catDrawn = false;
+    if (now - girl.since > 60000) nextPose(now);
+    girl.fade = Math.min(1, girl.fade + dt / 0.8);
+    const girlY = girl.spots[girl.pose].y;
+    let catDrawn = false, girlDrawn = false;
+    const people = () => {
+      if (girl.last && girl.fade < 1) drawGirl(girl.last, 1 - girl.fade, now);
+      drawGirl(girl.pose, girl.fade, now); girlDrawn = true;
+    };
     for (const it of items) {
+      if (!girlDrawn && !it.flat && it.y > girlY) people();
       if (!catDrawn && !it.flat && it.y > cat.y + (cat.y < cat.floor - 4 ? 120 : 0)) { drawCat(); catDrawn = true; }
       const sc = it.sc, x0 = it.x, y0 = it.y - it.h;
       if (it.stand) { const [sx, sy, w, h] = STAND[it.n]; g.drawImage(IMG.stands, sx, sy, w, h, x0, y0, it.w, it.h); continue; }
@@ -608,6 +639,7 @@ const scene = (() => {
         g.globalAlpha = 0.25 + warm * 0.3; spr(f, x0 + it.w / 2 - SPR[f][2] * 0.3, y0 + 2, 0.6); g.globalAlpha = 1;
       }
     }
+    if (!girlDrawn) people();
     if (!catDrawn) drawCat();
 
     // notes rising, tap ripples, and the tape's scan lines and amber wash
@@ -659,7 +691,7 @@ const scene = (() => {
   });
   addEventListener('resize', () => { size(); reseed(); });
   size(); reseed(); requestAnimationFrame(frame);
-  return { reseed, onEvent, get items() { return items; }, get cat() { return cat; } };
+  return { reseed, onEvent, nextPose: () => nextPose(performance.now()), get items() { return items; }, get cat() { return cat; }, get girl() { return girl; } };
 })();
 
 // ---------- playing an instrument: its front view, big, with every key, string, fret, drum and tine live ----------
@@ -668,6 +700,7 @@ const player = (() => {
   const box = $('player'), cv = $('playcv'), g = cv.getContext('2d');
   let name = null, k = 1, ox = 0, oy = 0, glows = [];
   const WHITE = [0, 2, 4, 5, 7, 9, 11];
+  const KEYS = { x0: 789, w: 28.53, n: 15, top: 280, split: 343, bottom: 392 };
   const GUITAR = { nut: 168, len: 473, frets: 21, y0: 258, dy: 8, open: [40, 45, 50, 55, 59, 64], neck: [168, 500, 248, 306], body: 500 };
   const BASS = { nut: 213, len: 696, frets: 20, y0: 655, dy: 14.3, open: [28, 33, 38, 43], neck: [213, 690, 645, 708], body: 690 };
   const DRUMS = [ // [part, cx, cy, rx, ry], checked in order so the cymbals win over what is under them
@@ -713,15 +746,15 @@ const player = (() => {
   function hitTest(px, py) {
     const [sx, sy] = FRONT[name], x = (px - ox) / k + sx, y = (py - oy) / k + sy;
     if (name === 'keyboard') {
-      if (x < 789 || x > 1215 || y < 278 || y > 392) return null;
-      const wi = Math.floor((x - 789) / 25.06);
-      if (y < 345) { // the black keys sit on the white keys' edges
-        const edge = Math.round((x - 789) / 25.06), pc = WHITE[(edge - 1 + 70) % 7];
-        if (Math.abs((x - 789) - edge * 25.06) < 7 && edge > 0 && ![4, 11].includes(pc)) {
-          return { note: 48 + Math.floor((edge - 1) / 7) * 12 + pc + 1, x: 789 + edge * 25.06, y: 312, rx: 7, ry: 32 };
-        }
+      const K = KEYS;
+      if (x < K.x0 || x > K.x0 + K.w * K.n || y < K.top || y > K.bottom) return null;
+      const wi = Math.min(K.n - 1, Math.floor((x - K.x0) / K.w));
+      if (y < K.split) { // the black keys sit on the white keys' edges, except after E and B
+        const edge = Math.round((x - K.x0) / K.w), pc = WHITE[(edge - 1 + 70) % 7];
+        if (Math.abs((x - K.x0) - edge * K.w) < 8 && edge > 0 && edge < K.n && ![4, 11].includes(pc))
+          return { note: 48 + Math.floor((edge - 1) / 7) * 12 + pc + 1, x: K.x0 + edge * K.w, y: 311, rx: 8, ry: 31 };
       }
-      return { note: 48 + Math.floor(wi / 7) * 12 + WHITE[wi % 7], x: 789 + (wi + 0.5) * 25.06, y: 370, rx: 11, ry: 20 };
+      return { note: 48 + Math.floor(wi / 7) * 12 + WHITE[wi % 7], x: K.x0 + (wi + 0.5) * K.w, y: 368, rx: 12, ry: 22 };
     }
     if (name === 'guitar' || name === 'bass') {
       const b = name === 'guitar' ? GUITAR : BASS, [x0, x1, y0, y1] = b.neck;
