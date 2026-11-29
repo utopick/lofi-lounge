@@ -49,6 +49,8 @@ try:
         assert all(21 <= n <= 108 for n in notes), (inst, notes)
         if len(sys.argv) > 2: d.save_screenshot(sys.argv[2] + '_' + inst + '.png')
     d.execute_script('lofi.player.close()')
+    opened = d.execute_script('return Object.keys(lofi.sets)')
+    assert {'guitar', 'tom', 'crash'} <= set(opened), opened
     if len(sys.argv) > 1: d.save_screenshot(sys.argv[1])
     errors = [l for l in d.get_log('browser') if l['level'] == 'SEVERE']
     print('bars played:', n, '| sample sets:', loaded)

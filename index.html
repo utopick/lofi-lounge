@@ -51,7 +51,7 @@ select{flex:1;min-width:0;font-size:13px}
   <div class="row">
     <select id="style" title="The place the music comes from: its scale, chords, tempo, beat and sounds"><option value="">Style: lo-fi</option></select>
     <select id="keys" title="What plays the chords"><option value="rhodes">Keys: Rhodes</option><option value="epiano">Keys: FM piano</option><option value="piano">Keys: piano</option></select>
-    <select id="lead" title="What plays the melody"><option value="vibes">Lead: vibes</option><option value="piano">Lead: piano</option><option value="nylon">Lead: guitar</option><option value="rhodes">Lead: Rhodes</option></select>
+    <select id="lead" title="What plays the melody"><option value="vibes">Lead: vibes</option><option value="piano">Lead: piano</option><option value="nylon">Lead: nylon guitar</option><option value="guitar">Lead: electric guitar</option><option value="rhodes">Lead: Rhodes</option></select>
     <select id="bass" title="What plays the bass"><option value="bass">Bass: electric</option><option value="upright">Bass: upright</option></select>
   </div>
 </div>
@@ -252,18 +252,6 @@ function kalimba(note, vel, t) {
   g2.gain.setValueAtTime(vel * 0.12, t); g2.gain.setTargetAtTime(0, t, 0.04);
   o.connect(a); o2.connect(g2).connect(a); a.connect(A.lead);
   for (const x of [o, o2]) { x.start(t); x.stop(t + 2.5); }
-}
-function tom(freq, t) {
-  const o = ctx.createOscillator(), g = ctx.createGain();
-  o.frequency.setValueAtTime(freq * 1.6, t); o.frequency.exponentialRampToValueAtTime(freq, t + 0.08);
-  g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
-  o.connect(g).connect(A.drums); o.start(t); o.stop(t + 0.65);
-}
-function crash(t) {
-  const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-  s.buffer = noiseBuf; f.type = 'highpass'; f.frequency.value = 5000;
-  g.gain.setValueAtTime(0.35, t); g.gain.setTargetAtTime(0, t, 0.5);
-  s.connect(f).connect(g).connect(A.drums); s.start(t); s.stop(t + 2.2);
 }
 function drop(t) {
   const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
@@ -691,7 +679,7 @@ const player = (() => {
     name = n; box.hidden = false; $('playname').textContent = INST_NAME[n];
     if (!ctx) initAudio();
     await ctx.resume();
-    const sets = { guitar: ['nylon'], bass: [st.bass], drums: ['snare', 'hat', 'openhat'], keyboard: st.keys === 'rhodes' ? [] : [st.keys], kalimba: [] }[n];
+    const sets = { guitar: ['guitar'], bass: [st.bass], drums: ['snare', 'hat', 'openhat', 'tom', 'crash'], keyboard: st.keys === 'rhodes' ? [] : [st.keys], kalimba: [] }[n];
     try { await Promise.all(sets.map(loadSet)); } catch (e) { toast('That sound could not load'); }
     layout(); toast(INST_NAME[n] + ': tap to play' + (n === 'guitar' ? ', the body strums the chord' : n === 'bass' ? ', the body plays the root' : ''));
     requestAnimationFrame(draw);
@@ -762,8 +750,8 @@ const player = (() => {
       if (h.part === 'kick') kick(1, t);
       else if (h.part === 'snare') sample('snare', 0, 0.8, t, 0.3, A.drums, 0.06);
       else if (h.part === 'hat') sample('hat', 0, 0.6, t, 0.1, A.drums, 0.04);
-      else if (h.part === 'crash') crash(t);
-      else tom(h.part === 'tom1' ? 150 : 100, t);
+      else if (h.part === 'crash') sample('crash', 1, 0.7, t, 2.5, A.drums, 0.6);
+      else sample('tom', h.part === 'tom1' ? 50 : 43, 0.8, t, 0.8, A.drums, 0.2);
       return scene.onEvent({ ev: { part: h.part === 'kick' ? 'kick' : 'snare', vel: 1 } });
     }
     if (h.strum) {
@@ -777,7 +765,7 @@ const player = (() => {
   function play1(note, vel, t) {
     const dur = name === 'bass' ? 0.8 : 1.4;
     if (name === 'keyboard') st.keys === 'rhodes' ? rhodes(note, vel, t, dur, A.keys) : sample(st.keys, note, vel, t, dur, A.keys, 0.4);
-    if (name === 'guitar') sample('nylon', note, vel, t, dur, A.lead, 0.4);
+    if (name === 'guitar') sample('guitar', note, vel, t, dur, A.lead, 0.4);
     if (name === 'bass') sample(st.bass, note, vel, t, dur, A.bass, 0.1);
     if (name === 'kalimba') kalimba(note, vel, t);
     scene.onEvent({ ev: { part: 'tap', note, vel } });
